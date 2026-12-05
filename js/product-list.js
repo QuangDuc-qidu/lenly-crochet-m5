@@ -60,6 +60,14 @@ export function renderProducts(list, {
     if (!add.disabled) add.setAttribute('aria-label', 'Thêm ' + product.name + ' vào giỏ');
     if (!cartReady) add.setAttribute('aria-describedby', 'products-integration-note');
     content.append(add);
+    if (product.codCheckoutAvailable) {
+      const checkout = document.createElement('a');
+      checkout.className = 'button button-secondary';
+      checkout.href = './checkout.html?product=' + encodeURIComponent(product.id);
+      checkout.textContent = 'Mua COD';
+      checkout.setAttribute('aria-label', 'Mua COD ' + product.name);
+      content.append(checkout);
+    }
     card.append(image, content);
     fragment.append(card);
   }

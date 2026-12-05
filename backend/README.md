@@ -27,6 +27,9 @@ Nếu đã có file .env, giữ cấu hình đang dùng, không ghi đè.
 Trong pgAdmin, tạo database `crochet_dev` nếu chưa có. Trên database trống,
 chạy lần lượt [001_schema.sql](sql/001_schema.sql) và [002_seed.sql](sql/002_seed.sql).
 Nếu database đã có bảng và dữ liệu DA03, bỏ qua bước nạp lại.
+Trên nhánh M3, chạy tiếp [003_guest_cod_orders.sql](sql/003_guest_cod_orders.sql)
+và [004_demo_shipping.sql](sql/004_demo_shipping.sql). Script `003` bổ sung bảng
+đơn mua lẻ, trạng thái và lưu vết. Script `004` nạp các vùng giao để thử phí COD.
 Mở `.env` và điền thông tin PostgreSQL trên máy:
 
 ```env
@@ -40,6 +43,18 @@ PGPASSWORD="your_local_password"
 
 Thay mật khẩu mẫu bằng mật khẩu PostgreSQL của người chạy.
 Không commit .env hoặc thư mục node_modules.
+
+Đặt `M3_ADMIN_PASSWORD` trong `.env` để mở màn xác nhận đơn. Dùng mật khẩu riêng
+ít nhất 12 ký tự. Có thể điền `M3_ADMIN_NAME` để ghi tên người xác nhận trong
+lịch sử. Server mặc định chạy loopback. Khi triển khai sau reverse proxy HTTPS,
+cấu hình `HOST` theo môi trường và bật `M3_SECURE_COOKIES=1`.
+Chỉ đặt `TRUST_PROXY_HOPS` khi biết chính xác số proxy tin cậy đứng trước
+Express, để giới hạn tra cứu nhận địa chỉ nguồn đúng.
+
+Email xác nhận được lưu vào hàng đợi sau khi tạo đơn. Để gửi qua SMTP, cấu hình
+`M3_SMTP_HOST`, `M3_SMTP_PORT`, `M3_SMTP_FROM` và thông tin xác thực nếu nhà cung
+cấp yêu cầu. `M3_SMTP_SECURE=1` dùng cho kết nối TLS ngay khi mở, thường là cổng
+465. Bản thử dùng SMTP loopback để kiểm thử mà không gửi ra ngoài.
 
 ## Chạy backend
 
@@ -93,6 +108,14 @@ không kết nối được PostgreSQL.
 - [API chi tiết KC-001](http://127.0.0.1:3000/api/products/KC-001) trả một sản phẩm và các biến thể đang bán.
 - [Trang danh sách](http://127.0.0.1:3000/products.html) gọi API cùng địa chỉ. Thử tìm theo tên hoặc mã, lọc danh mục và sắp xếp theo giá.
 - Kết quả của bản kết nối được ghi ở [báo cáo DA05](../docs/ban-giao-da05.md).
+
+### Kiểm tra luồng COD M3
+
+Mở [giỏ hàng](http://127.0.0.1:3000/cart.html) sau khi thêm hàng lẻ, hoặc nhấn
+**Mua COD** từ danh sách. Mở [Tra cứu đơn](http://127.0.0.1:3000/track-order.html)
+và [Admin đơn COD](http://127.0.0.1:3000/admin-orders.html) để kiểm tra trạng thái.
+Quy tắc và giới hạn hiện tại nằm trong
+[bảng tổng hợp quy tắc Lenly](../docs/bang-tong-hop-quy-tac-lenly.md).
 
 ## Kết quả tự kiểm tra DA01
 

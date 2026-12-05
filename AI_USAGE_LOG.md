@@ -1016,3 +1016,14 @@ Các nội dung cần kiểm thử sau khi tích hợp:
   Đối chiếu TC-01–TC-11 của Châu, chạy thêm các ca trình duyệt và 42 ca Node.
 - Phần xác nhận của nhóm: chờ người phụ trách và người feedback duyệt PR.
   Kết quả chạy bổ sung không thay cho báo cáo DA05.3 đã có của Châu.
+
+## 05/12/2026 — Luồng khách vãng lai đặt COD ở M3
+
+- Người yêu cầu: Nguyễn Quang Đức. Công cụ: Codex.
+- Phạm vi hỗ trợ: đối chiếu Sheet và DA02.4, triển khai đơn COD mua lẻ,
+  tra cứu và Admin xác nhận, lập bảng tổng hợp quy tắc để cả nhóm dùng chung.
+- Kiểm tra bằng công cụ: PostgreSQL thử riêng, HTTP, SMTP loopback và Chrome.
+  Đã chạy thử tạo đơn, tra cứu sau tải lại, xác nhận Admin, tồn khi hai đơn
+  tranh cùng biến thể, hết hạn và bảo vệ thông tin tra cứu.
+- Phần xác nhận của nhóm: từng người phụ trách rà và tự chạy lại trên bản chung
+  trước khi ghi nhận hoàn thành trong Sheet.

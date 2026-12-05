@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Đặt hàng COD | Lenly</title>
+  <link rel="icon" href="./images/favicon.svg">
+  <link rel="stylesheet" href="./css/style.css">
+  <link rel="stylesheet" href="./css/order-flow.css">
+</head>
+<body data-order-page="checkout">
+  <a class="skip-link" href="#main">Đến nội dung chính</a>
+  <header class="order-header">
+    <div class="container order-header-inner">
+      <a href="./index.html" class="order-brand">Lenly Crochet</a>
+      <nav aria-label="Điều hướng mua hàng" class="order-links">
+        <a href="./products.html">Sản phẩm</a>
+        <a href="./cart.html">Giỏ hàng</a>
+        <a href="./track-order.html">Tra cứu đơn</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="container order-page">
+    <h1>Đặt hàng COD</h1>
+    <p data-message role="status" class="order-message"></p>
+    <p>Điền thông tin giao hàng và xem tổng tiền trước khi đặt. Thanh toán khi nhận hàng.</p>
+    <form data-checkout class="order-grid" hidden>
+      <section class="order-panel">
+        <h2>Thông tin nhận hàng</h2>
+        <div class="order-fields">
+          <label>Họ tên người nhận<input name="recipient" autocomplete="name" required maxlength="100"></label>
+          <label>Số điện thoại<input name="phone" type="tel" autocomplete="tel" required maxlength="24"></label>
+          <label>Email nhận xác nhận<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+          <label>Khu vực giao hàng<select name="areaId" required><option value="">Chọn tỉnh/thành, quận/huyện và phường/xã</option></select></label>
+          <label>Địa chỉ cụ thể<input name="address" autocomplete="street-address" required minlength="5" maxlength="250"></label>
+        </div>
+      </section>
+      <section class="order-panel">
+        <h2>Sản phẩm có sẵn</h2>
+        <div data-lines class="order-lines"></div>
+        <dl data-quote class="order-totals" hidden></dl>
+        <button type="submit" class="button button-primary" data-checkout-action>Xem giá và phí giao</button>
+      </section>
+    </form>
+    <section data-order-result class="order-panel" hidden>
+      <h2>Đã đặt hàng</h2>
+      <div data-result-content></div>
+      <a data-track-link class="button button-primary" href="./track-order.html">Tra cứu đơn này</a>
+    </section>
+  </main>
+  <script type="module" src="./js/order-flow.js"></script>
+</body>
+</html>

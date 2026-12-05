@@ -2,11 +2,15 @@
 
 Đồ án học phần **Phát triển ứng dụng TMĐT — Nhóm 7, ST5**. Website giới thiệu và kinh doanh sản phẩm móc len handmade cho một cửa hàng.
 
+## Bảng quy tắc và bản thử M3
+
+[Bảng tổng hợp quy tắc Lenly](docs/bang-tong-hop-quy-tac-lenly.md) ghi nghiệp vụ, nguồn quyết định và tình trạng từng phần. Bản M3 có đặt COD vãng lai, tra cứu và Admin xác nhận trên Express/PostgreSQL. Xem [hướng dẫn backend](backend/README.md) để nạp SQL và mở các trang thử.
+
 ## Chạy thử danh sách sản phẩm với PostgreSQL
 
 Mở dự án qua Express để thử DA05.2. Trang danh sách lấy tên, ảnh, danh mục, giá và tồn của biến thể hiển thị từ API. Tìm kiếm, lọc và sắp xếp trên dữ liệu nhận được.
 
-1. Tạo database `crochet_dev` trong PostgreSQL. Với database trống, chạy `backend/sql/001_schema.sql` rồi `backend/sql/002_seed.sql` bằng pgAdmin.
+1. Tạo database `crochet_dev` trong PostgreSQL. Với database trống, chạy các script `001` đến `004` trong `backend/sql` theo số thứ tự. Database DA05 đã có bảng và dữ liệu sản phẩm chỉ cần chạy `003` và `004`.
 2. Trong thư mục `backend`, tạo `.env` dựa trên `.env.example` và điền thông tin PostgreSQL trên máy.
 3. Chạy `npm ci` rồi `npm start` trong `backend`. Trên Windows có thể dùng `npm.cmd ci` và `npm.cmd start`.
 4. Mở [trang danh sách](http://127.0.0.1:3000/products.html). Có thể đối chiếu tại [API sản phẩm](http://127.0.0.1:3000/api/products) và [kiểm tra database](http://127.0.0.1:3000/health/db).

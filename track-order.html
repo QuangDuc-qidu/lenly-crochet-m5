@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Tra cứu đơn hàng | Lenly</title>
+  <link rel="icon" href="./images/favicon.svg">
+  <link rel="stylesheet" href="./css/style.css">
+  <link rel="stylesheet" href="./css/order-flow.css">
+</head>
+<body data-order-page="tracking">
+  <a class="skip-link" href="#main">Đến nội dung chính</a>
+  <header class="order-header">
+    <div class="container order-header-inner">
+      <a href="./index.html" class="order-brand">Lenly Crochet</a>
+      <nav aria-label="Điều hướng mua hàng" class="order-links">
+        <a href="./products.html">Sản phẩm</a>
+        <a href="./cart.html">Giỏ hàng</a>
+        <a href="./track-order.html">Tra cứu đơn</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="container order-page">
+    <h1>Tra cứu đơn hàng</h1>
+    <p data-message role="status" class="order-message"></p>
+    <p>Dùng mã đơn và email hoặc số điện thoại đã nhập khi đặt hàng.</p>
+    <form data-lookup class="order-panel order-narrow">
+      <div class="order-fields">
+        <label>Mã đơn<input name="code" required maxlength="32" autocapitalize="characters" spellcheck="false"></label>
+        <label>Email hoặc số điện thoại<input name="contact" required maxlength="254" autocomplete="off"></label>
+      </div>
+      <button type="submit" class="button button-primary">Tra cứu</button>
+    </form>
+    <section data-order-result class="order-panel" hidden>
+      <h2>Thông tin đơn</h2>
+      <div data-result-content></div>
+    </section>
+  </main>
+  <script type="module" src="./js/order-flow.js"></script>
+</body>
+</html>

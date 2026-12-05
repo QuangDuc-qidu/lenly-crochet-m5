@@ -39,6 +39,7 @@ function toProductCard(product) {
     price: variant.price,
     stockDemo: variant.stockQuantity,
     detailAvailable,
+    codCheckoutAvailable: product.variants.some(item => item?.stockQuantity > 0),
     cartAvailable: detailAvailable && legacy.stockDemo === variant.stockQuantity,
   };
 }

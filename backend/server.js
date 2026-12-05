@@ -2,9 +2,17 @@
 const pool = require("./db");
 const express = require("express");
 const path = require("node:path");
+const { createOrderRouter } = require("./orders/router");
+const { availabilityJoin, availableStock } = require("./orders/inventory");
+const { startOrderMail } = require("./orders/email");
 
 const app = express();
 const port = Number(process.env.PORT || 3000);
+const host = process.env.HOST || "127.0.0.1";
+const proxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
+if (Number.isInteger(proxyHops) && proxyHops > 0) {
+  app.set("trust proxy", proxyHops);
+}
 
 app.use(express.json());
 
@@ -62,7 +70,7 @@ const productQuery = `
           'color', pv.color,
           'size', pv.size,
           'price', pv.price,
-          'stockQuantity', pv.stock_quantity
+          'stockQuantity', ${availableStock}
         )
         ORDER BY pv.id
       ) FILTER (WHERE pv.id IS NOT NULL),
@@ -77,6 +85,8 @@ const productQuery = `
   INNER JOIN product_variants pv
     ON pv.product_id = p.id
     AND pv.is_active = TRUE
+
+  ${availabilityJoin}
 
   WHERE p.is_active = TRUE
 `;
@@ -231,19 +241,22 @@ app.get("/api/products/:id", async (req, res) => {
   }
 });
 
+app.use("/api/order-flow", createOrderRouter(pool, { sendError, isDatabaseUnavailable }));
+startOrderMail(pool);
+
 // Phục vụ giao diện và API cùng địa chỉ, chỉ phục vụ các tài nguyên công khai.
 const storeRoot = path.resolve(__dirname, "..");
 for (const directory of ["css", "images", "js", "pages"]) {
   app.use("/" + directory, express.static(path.join(storeRoot, directory), { index: false }));
 }
 app.get("/", (_req, res) => res.sendFile(path.join(storeRoot, "index.html")));
-for (const page of ["index", "products", "product-detail", "cart", "gift-builder", "about"]) {
+for (const page of ["index", "products", "product-detail", "cart", "gift-builder", "about", "checkout", "track-order", "admin-orders"]) {
   app.get("/" + page + ".html", (_req, res) => res.sendFile(path.join(storeRoot, page + ".html")));
 }
 
 // Khởi chạy backend.
-app.listen(port, "127.0.0.1", () => {
+app.listen(port, host, () => {
   console.log(
-    `Backend dang chay tai http://127.0.0.1:${port}`
+    `Backend dang chay tai http://${host}:${port}`
   );
 });
