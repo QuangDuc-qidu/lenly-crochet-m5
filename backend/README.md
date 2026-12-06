@@ -44,6 +44,9 @@ PGPASSWORD="your_local_password"
 Thay mật khẩu mẫu bằng mật khẩu PostgreSQL của người chạy.
 Không commit .env hoặc thư mục node_modules.
 
+Khi dùng Neon, đặt chuỗi kết nối có TLS vào biến `DATABASE_URL` trên Render.
+Khi biến này trống, backend dùng các biến `PG*` như ví dụ cục bộ ở trên.
+
 Đặt `M3_ADMIN_PASSWORD` trong `.env` để mở màn xác nhận đơn. Dùng mật khẩu riêng
 ít nhất 12 ký tự. Có thể điền `M3_ADMIN_NAME` để ghi tên người xác nhận trong
 lịch sử. Server mặc định chạy loopback. Khi triển khai sau reverse proxy HTTPS,
