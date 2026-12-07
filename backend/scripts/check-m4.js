@@ -12,7 +12,7 @@ if (process.env.PGHOST !== "127.0.0.1" || !/^lenly_m4_test_[a-z0-9_]+$/.test(pro
 const pool = new Pool();
 const password = randomUUID();
 const vnKey = randomUUID();
-const merchant = "LENLYQA";
+const merchant = "LENLYQA1";
 const contact = { recipient:"Khách thử",phone:"0900000102",email:"khach-m4@example.test",address:"Địa chỉ dùng cho kiểm thử" };
 const nonce = randomUUID().slice(0,8);
 const date = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Ho_Chi_Minh"}).format(new Date(Date.now()+9*86400_000));
@@ -221,7 +221,7 @@ async function verifyVnpay(base) {
   const sample = await order(guest,{areaId,items:[{variantId:"PK-001-DEFAULT",quantity:1}],paymentMethod:"sandbox"});
   const payment = await selectPayment(guest,{kind:"ready",code:sample.code,contact:contact.email});
   const uri = new URL(payment.url);
-  assert.equal(uri.origin,"https://sandbox.vnpayment.vn");
+  assert.equal(uri.origin,"https://sandbox.vnpaytest.vn");
   assert.equal(uri.searchParams.get("vnp_Amount"),String(payment.amount*100));
   const baseFields = {
     vnp_Amount:String(payment.amount*100),vnp_ResponseCode:"00",vnp_TransactionStatus:"00",

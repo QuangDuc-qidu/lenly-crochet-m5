@@ -13,10 +13,11 @@ const demoToken = id => createHmac("sha256", demoSecret).update(id).digest("hex"
 const vietnamTime = value => new Date(+new Date(value) + 7 * 3600_000).toISOString().slice(0,19).replace(/\D/g,"");
 
 function vnpSettings() {
-  const merchant = process.env.M4_VNPAY_TMN_CODE;
-  const secret = process.env.M4_VNPAY_HASH_SECRET;
+  const merchant = process.env.M4_VNPAY_TMN_CODE?.trim();
+  const secret = process.env.M4_VNPAY_HASH_SECRET?.trim();
   const url = process.env.M4_PUBLIC_ORIGIN;
-  if (!merchant || !secret || !url || !/^https:\/\/[^/]+\/?$/.test(url)) {
+  if (!/^[a-z0-9]{8}$/i.test(merchant ?? "") || !secret || /^(vnp_HashSecret|M4_VNPAY_HASH_SECRET)$/i.test(secret)
+    || !url || !/^https:\/\/[^/]+\/?$/.test(url)) {
     throw new OrderError(503, "VNPAY_NOT_CONFIGURED", "Chưa cấu hình tài khoản VNPay Sandbox và URL HTTPS.");
   }
   return { merchant, secret, url: url.replace(/\/$/, "") };
@@ -43,7 +44,7 @@ function paymentLink(payment, ip) {
     vnp_IpAddr:(ip ?? "127.0.0.1").replace(/^::ffff:/,""),
     vnp_CreateDate:vietnamTime(payment.created_at), vnp_ExpireDate:vietnamTime(payment.expires_at),
   };
-  return "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?" + canonical(params) + "&vnp_SecureHash=" + vnpHash(params, config.secret);
+  return "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html?" + canonical(params) + "&vnp_SecureHash=" + vnpHash(params, config.secret);
 }
 
 function availablePayments() {
