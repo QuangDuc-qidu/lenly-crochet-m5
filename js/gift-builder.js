@@ -19,12 +19,14 @@ const messages = new Map();
 const editor = document.querySelector('#gift-editor-list');
 const summary = document.querySelector('#gift-workspace-summary');
 const budgetInput = document.querySelector('#gift-budget');
+const recommendButton = document.querySelector('#btn-recommend');
 const integer = value => Number.isSafeInteger(value) && value > 0;
 const copy = value => JSON.parse(JSON.stringify(value));
 const sampleCatalog = usesSampleCatalog();
 let templates = giftSets;
 let catalogError = '';
 if (!sampleCatalog) {
+  message('#recommend-message', 'Đang tải mẫu bộ quà…');
   try {
     const [products, liveTemplates] = await Promise.all([
       fetchPurchaseData('./api/products'), fetchPurchaseData('./api/order-flow/gift-sets'),
@@ -376,4 +378,8 @@ function restoreLegacyDraft() {
 restoreLegacyDraft();
 render();
 if (catalogError) message('#recommend-message', catalogError);
+else {
+  message('#recommend-message', '');
+  recommendButton.disabled = false;
+}
 if (workspace.drafts[0]?.budget) budgetInput.value = workspace.drafts[0].budget;
