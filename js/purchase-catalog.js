@@ -41,7 +41,7 @@ export function getPurchaseItem({ productId, variantId }) {
     : product.variants.find(candidate => candidate.id === productId + '-DEFAULT') ?? product.variants[0];
   if (!variant) return null;
   const parts = [variant.name, variant.color, variant.size].filter(Boolean);
-  return { ...product, price: variant.price, stockDemo: variant.stockQuantity,
+  return { ...product, price: variant.price, stockDemo: variant.stockQuantity, color:variant.color, size:variant.size,
     variantId: variant.id, variantName: parts.join(' · ') };
 }
 

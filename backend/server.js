@@ -14,7 +14,13 @@ if (Number.isInteger(proxyHops) && proxyHops > 0) {
   app.set("trust proxy", proxyHops);
 }
 
-app.use(express.json());
+const parseJson = express.json();
+app.use((req,res,next) => {
+  const customUpload = req.method === "POST"
+    && /^\/api\/order-flow\/custom\/requests(?:\/[0-9a-f-]+\/revise)?\/?$/i.test(req.path);
+  if (customUpload) return next();
+  parseJson(req,res,next);
+});
 
 // Kiểm tra lỗi kết nối hoặc truy vấn PostgreSQL.
 function isDatabaseUnavailable(error) {
@@ -61,6 +67,7 @@ const productQuery = `
     p.description,
     p.image,
     p.material,
+    p.custom_enabled AS "customEnabled",
 
     COALESCE(
       json_agg(
@@ -253,6 +260,16 @@ app.get("/", (_req, res) => res.sendFile(path.join(storeRoot, "index.html")));
 for (const page of ["index", "products", "product-detail", "cart", "gift-builder", "about", "checkout", "track-order", "admin-orders"]) {
   app.get("/" + page + ".html", (_req, res) => res.sendFile(path.join(storeRoot, page + ".html")));
 }
+for (const page of ["account-m4", "custom-m4", "admin-m4", "payment-m4"]) {
+  app.get("/" + page + ".html", (_req, res) => res.sendFile(path.join(storeRoot, "pages", page + ".html")));
+}
+app.use((error, _req, res, next) => {
+  if (res.headersSent) return next(error);
+  if (error.type === "entity.too.large") return sendError(res, 413, "BODY_TOO_LARGE", "Dữ liệu gửi lên vượt giới hạn.");
+  if (error.type === "entity.parse.failed") return sendError(res, 400, "INVALID_JSON", "Dữ liệu gửi lên không hợp lệ.");
+  console.error("Lenly:", error.code ?? error.name);
+  sendError(res, 500, "INTERNAL_ERROR", "Đã xảy ra lỗi máy chủ.");
+});
 
 // Khởi chạy backend.
 app.listen(port, host, () => {

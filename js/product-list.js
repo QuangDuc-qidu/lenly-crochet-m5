@@ -44,7 +44,9 @@ export function renderProducts(list, {
     if (product.detailAvailable !== false) {
       const detail = document.createElement('a');
       detail.className = 'button button-secondary';
-      detail.href = getProductDetailUrl(product.id, { detailReady });
+      detail.href = product.detailFromApi
+        ? './product-detail.html?id=' + encodeURIComponent(product.id)
+        : getProductDetailUrl(product.id, { detailReady });
       detail.textContent = 'Xem chi tiết';
       detail.setAttribute('aria-label', 'Xem chi tiết ' + product.name);
       content.append(detail);

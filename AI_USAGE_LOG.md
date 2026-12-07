@@ -1038,3 +1038,14 @@ Các nội dung cần kiểm thử sau khi tích hợp:
 - Kiểm tra bằng công cụ: bộ test Node, PostgreSQL loopback, HTTP và Chrome di
   động/desktop. Ca chính gồm thiếu tồn, nguồn giá, nhân bản và xác nhận đơn.
 - Phản biện, quyết định ghép và kết quả xác nhận của nhóm: chờ feedback.
+
+## 07/12/2026 — Tích hợp chức năng M4 và tách vòng nghiệm thu M5.0
+
+- Người yêu cầu: Nguyễn Quang Đức. Công cụ: Codex.
+- Yêu cầu: triển khai chức năng M4 và chạy thử ba luồng trước khi nhóm
+  nghiệm thu và bắt đầu thiết kế M5.
+- Công việc hỗ trợ: phí giao/voucher, đặt làm F12/F13, tài khoản, phiên bản báo
+  giá/cọc, giao nhận, xử lý hoàn, phân quyền, quản trị và báo cáo thống kê.
+- Tự kiểm thử: PostgreSQL 18 riêng, bộ HTTP M3–M4 và Chrome máy tính/điện thoại.
+  Có ca thanh toán giả lập và đối chiếu hợp đồng IPN bằng cấu hình thử cục bộ.
+- Nhóm ghi kết quả phản biện, sửa và quyết định ghép tại M5.0 sau khi tự thử.

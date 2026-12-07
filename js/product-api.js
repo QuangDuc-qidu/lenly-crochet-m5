@@ -1,4 +1,3 @@
-import { getProductById } from './product-utils.js';
 import { usePurchaseCatalog } from './purchase-catalog.js';
 
 const validProductId = /^[A-Z]{2}-[0-9]{3}$/;
@@ -27,10 +26,6 @@ function toProductCard(product) {
     throw new Error('Biến thể API không đúng định dạng.');
   }
 
-  const legacy = getProductById(product.id);
-  // Trang chi tiết cũ chỉ dẫn tiếp khi dữ liệu trùng với catalog hiện hành.
-  const detailAvailable = Boolean(legacy && variant.id === defaultId
-    && legacy.name === product.name && legacy.price === variant.price);
   return {
     id: product.id,
     name: product.name,
@@ -39,7 +34,10 @@ function toProductCard(product) {
     image: product.image,
     price: variant.price,
     stockDemo: variant.stockQuantity,
-    detailAvailable,
+    detailFromApi: true,
+    material: product.material,
+    variants: product.variants,
+    customEnabled: product.customEnabled,
     codCheckoutAvailable: product.variants.some(item => item?.stockQuantity > 0),
     cartAvailable: true,
     variantId: variant.id,

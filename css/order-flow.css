@@ -12,14 +12,15 @@
 .order-message[data-error="true"] { background:var(--pink); color:#6f2639; }
 .order-grid { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:20px; align-items:start; }
 .order-panel { min-width:0; display:grid; gap:18px; padding:24px; border:1px solid var(--border); border-radius:16px; background:var(--surface); }
-.order-panel[hidden], .order-grid[hidden], .order-totals[hidden] { display:none; }
+.order-panel[hidden], .order-grid[hidden], .order-totals[hidden], .order-links[hidden], .order-fields [hidden] { display:none; }
 .order-fields, .order-lines { display:grid; gap:14px; }
 .order-fields label, .order-lines label { display:grid; gap:5px; font-weight:700; }
-.order-fields input, .order-fields select, .order-lines input, .order-lines select {
+.order-fields input:not([type="checkbox"]), .order-fields select, .order-fields textarea, .order-lines input, .order-lines select {
     width:100%; min-width:0; min-height:44px; padding:8px 12px;
     font:inherit; font-weight:400; border:1px solid var(--border); border-radius:8px;
     background:var(--page); color:var(--text);
 }
+.order-fields input[type="checkbox"] { justify-self:start; }
 .order-panel button { justify-self:start; cursor:pointer; }
 .order-panel button:disabled { opacity:.65; cursor:wait; }
 .order-page :focus-visible { outline:3px solid var(--primary); outline-offset:3px; }

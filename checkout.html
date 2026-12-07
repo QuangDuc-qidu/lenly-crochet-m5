@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Đặt hàng COD | Lenly</title>
+  <title>Đặt hàng | Lenly</title>
   <link rel="icon" href="./images/favicon.svg">
   <link rel="stylesheet" href="./css/style.css">
   <link rel="stylesheet" href="./css/order-flow.css">
@@ -18,17 +18,19 @@
         <a href="./products.html">Sản phẩm</a>
         <a href="./cart.html">Giỏ hàng</a>
         <a href="./track-order.html">Tra cứu đơn</a>
+        <a href="./account-m4.html">Tài khoản</a>
       </nav>
     </div>
   </header>
   <main id="main" class="container order-page">
-    <h1>Đặt hàng COD</h1>
+    <h1>Đặt hàng</h1>
     <p data-message role="status" class="order-message"></p>
-    <p>Điền thông tin giao hàng và xem tổng tiền trước khi đặt. Thanh toán khi nhận hàng.</p>
+    <p>Điền thông tin giao hàng và xem tổng tiền trước khi đặt.</p>
     <form data-checkout class="order-grid" hidden>
       <section class="order-panel">
         <h2>Thông tin nhận hàng</h2>
         <div class="order-fields">
+          <label data-saved-address hidden>Địa chỉ đã lưu<select name="savedAddress"><option value="">Nhập địa chỉ khác</option></select></label>
           <label>Họ tên người nhận<input name="recipient" autocomplete="name" required maxlength="100"></label>
           <label>Số điện thoại<input name="phone" type="tel" autocomplete="tel" required maxlength="24"></label>
           <label>Email nhận xác nhận<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
@@ -39,6 +41,13 @@
       <section class="order-panel">
         <h2>Hàng lẻ và bộ quà</h2>
         <div data-lines class="order-lines"></div>
+        <div class="order-fields">
+          <label>Mã voucher<input name="voucherCode" maxlength="32"></label>
+          <label>Phương thức thanh toán<select name="paymentMethod">
+            <option value="cod">COD khi nhận hàng</option>
+            <option value="sandbox" data-online-payment disabled>Thanh toán thử nghiệm</option>
+          </select></label>
+        </div>
         <dl data-quote class="order-totals" hidden></dl>
         <button type="submit" class="button button-primary" data-checkout-action>Xem giá và phí giao</button>
       </section>

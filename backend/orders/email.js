@@ -4,8 +4,8 @@ function confirmationText(order) {
   const money = amount => `${new Intl.NumberFormat("vi-VN").format(amount)} đ`;
   return [
     `Lenly đã nhận đơn ${order.code}.`,
-    "Trạng thái: Chờ xác nhận.",
-    "Thanh toán: COD khi nhận hàng.",
+    order.payment_method === "sandbox" ? "Trạng thái lúc đặt: Chờ thanh toán." : "Trạng thái lúc đặt: Chờ xác nhận.",
+    order.payment_method === "sandbox" ? "Phương thức: Thanh toán thử nghiệm." : "Thanh toán: COD khi nhận hàng.",
     "",
     ...order.lines.map(line => `${line.product_name} · ${line.variant_name} × ${line.quantity} · ${money(line.unit_price)} / món`),
     ...order.gift_sets.flatMap(gift => [
@@ -13,8 +13,10 @@ function confirmationText(order) {
       ...gift.items.map(item => `  ${item.productName} × ${item.quantity}/bộ`),
     ]),
     `Tiền hàng: ${money(order.subtotal)}`,
+    ...(order.product_discount ? [`Khuyến mãi: -${money(order.product_discount)}`] : []),
+    ...(order.voucher_discount ? [`Voucher: -${money(order.voucher_discount)}`] : []),
     `Phí giao: ${money(order.shipping_fee)}`,
-    `Tổng thanh toán: ${money(order.subtotal + order.shipping_fee)}`,
+    `Tổng thanh toán: ${money(order.subtotal + order.shipping_fee - order.product_discount - order.voucher_discount)}`,
     "",
     "Dùng mã đơn và email hoặc số điện thoại đã đặt để tra cứu trên Lenly.",
   ].join("\n");
@@ -47,9 +49,19 @@ function startOrderMail(pool) {
       )
       RETURNING order_id, recipient_email
     `);
-    if (!job) return;
+    if (!job) {
+      const { rows:[notice] } = await pool.query(
+        "UPDATE shop_outbox SET next_attempt_at=now()+interval '5 minutes' WHERE id=("
+        + "SELECT id FROM shop_outbox WHERE sent_at IS NULL AND next_attempt_at<=now() "
+        + "ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id,recipient,subject,message");
+      if (notice) {
+        await transport.sendMail({from,to:{address:notice.recipient},subject:notice.subject,text:notice.message});
+        await pool.query("UPDATE shop_outbox SET sent_at=now() WHERE id=$1",[notice.id]);
+      }
+      return;
+    }
     const { rows: [order] } = await pool.query(`
-      SELECT o.code, o.subtotal, o.shipping_fee, o.gift_sets, json_agg(
+      SELECT o.code, o.subtotal, o.shipping_fee, o.gift_sets, o.product_discount, o.voucher_discount, o.payment_method, json_agg(
         json_build_object('product_name', i.product_name, 'variant_name', i.variant_name,
           'quantity', i.quantity, 'unit_price', i.unit_price) ORDER BY i.variant_id
         ) AS lines

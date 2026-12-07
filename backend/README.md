@@ -138,6 +138,24 @@ Quy tắc và giới hạn hiện tại nằm trong
   `node backend/scripts/check-m3-cod.js` từ thư mục gốc. Bộ kiểm thử có ca hồi quy
   M3 và ca bộ quà đủ/thiếu tồn, đặt lặp, giá đã chốt và xác nhận Admin.
 
+### Chạy bản chức năng M4 trước khi thiết kế M5
+
+Nạp thêm [006_m4_functions.sql](sql/006_m4_functions.sql) một lần sau 005.
+Database trống nạp lần lượt 001–006. Script init-m4-review.js chỉ dùng cho
+database thử mới tên lenly_m4_review. Có khóa migration và ghi nhận từng file.
+Mở [bàn giao M4](../docs/ban-giao-m4-chuc-nang.md) để thử ba luồng trên trình duyệt.
+
+- M4_PAYMENT_MODE=demo bật cổng giả lập để kiểm thử. Không nhập thông tin thẻ.
+- Khi dùng VNPay Sandbox, cấu hình M4_VNPAY_TMN_CODE, M4_VNPAY_HASH_SECRET
+  và M4_PUBLIC_ORIGIN. Đăng ký IPN tại /api/order-flow/payments/vnpay/ipn.
+  Chỉ IPN có chữ ký, mã Merchant, số tiền và kết quả hợp lệ mới được ghi nhận.
+  Trang quay về chỉ đưa người dùng về đơn để xem trạng thái.
+- Kết quả hoàn ghi ở Admin sau khi nhân viên đối chiếu ở cổng thanh toán.
+  Cấu hình SMTP để gửi các email chờ. Bản demo lưu hàng đợi.
+- Chạy node backend/scripts/check-m4.js từ gốc repository với PGHOST=127.0.0.1
+  và database thử mới lenly_m4_test_* đã nạp đủ migration. Ca thử thay đổi tồn
+  và dữ liệu nghiệp vụ nên dùng database mới để chạy lại.
+
 ## Kết quả tự kiểm tra DA01
 
 - Khởi động bằng node server.js: đã chạy được.

@@ -27,6 +27,14 @@ function phoneValue(value) {
   return /^0[35789][0-9]{8}$/.test(phone) ? phone : "";
 }
 
+function voucherCode(value) {
+  const code = cleanText(value).toUpperCase();
+  if (code && !/^[A-Z0-9-]{2,32}$/.test(code)) {
+    throw new OrderError(400, "VOUCHER_INVALID", "Mã voucher không hợp lệ.");
+  }
+  return code;
+}
+
 function contactDetails(body) {
   const recipient = cleanText(body?.recipient);
   const email = emailValue(body?.email);
@@ -88,8 +96,13 @@ function cartInput(body) {
   if (!items.length && !gifts.length) throw invalid("Đơn COD cần ít nhất một dòng hàng hoặc bộ quà.");
   // Giữ hình dạng payload cũ để yêu cầu M3 có thể gửi lại sau migration.
   const cart = { areaId, items, ...(gifts.length ? { gifts } : {}) };
+  const paymentMethod = body.paymentMethod ?? "cod";
+  if (paymentMethod !== "cod" && paymentMethod !== "sandbox") throw invalid("Phương thức thanh toán không hợp lệ.");
+  if (paymentMethod !== "cod") cart.paymentMethod = paymentMethod;
+  const code = voucherCode(body.voucherCode);
+  if (code) cart.voucherCode = code;
   aggregateCartItems(cart);
   return cart;
 }
 
-module.exports = { OrderError, orderCodePattern, cleanText, emailValue, phoneValue, contactDetails, cartInput, aggregateCartItems };
+module.exports = { OrderError, orderCodePattern, cleanText, emailValue, phoneValue, contactDetails, cartInput, aggregateCartItems, voucherCode };

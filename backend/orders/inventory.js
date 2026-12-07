@@ -5,7 +5,9 @@ const availabilityJoin = `
     FROM cod_order_items i
     JOIN cod_orders o ON o.id = i.order_id
     WHERE i.variant_id = pv.id
-      AND (o.status = 'confirmed' OR (o.status = 'pending' AND o.expires_at > now()))
+      AND o.stock_issued_at IS NULL
+      AND (o.status IN ('confirmed','preparing')
+        OR (o.status IN ('pending','awaiting_payment') AND o.expires_at > now()))
   ) cod_stock ON TRUE
 `;
 const availableStock = "GREATEST(pv.stock_quantity - cod_stock.occupied, 0)";

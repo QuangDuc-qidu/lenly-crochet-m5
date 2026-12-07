@@ -2,8 +2,8 @@ const { createHash, randomBytes } = require("node:crypto");
 const { availabilityJoin, availableStock } = require("./inventory");
 const { OrderError, orderCodePattern, cleanText, emailValue, phoneValue, cartInput, aggregateCartItems, contactDetails } = require("./validation");
 const { resolveGifts, splitOrderItems } = require("./gifts");
+const { prices, shippingFee: deliveryFee, voucherCode } = require("./pricing");
 
-const shippingFees = { inner: 20_000, outer: 30_000, other: 40_000 };
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -23,16 +23,25 @@ async function transaction(pool, work) {
 }
 
 function publicOrder(row, items) {
+  const productDiscount = row.product_discount ?? 0;
+  const voucherDiscount = row.voucher_discount ?? 0;
+  const total = row.subtotal - productDiscount - voucherDiscount + row.shipping_fee + (row.redelivery_fee ?? 0);
   return {
     code: row.code,
     status: row.status,
-    paymentMethod: "cod",
-    paymentStatus: "unpaid",
+    paymentMethod: row.payment_method ?? "cod",
+    paymentStatus: row.payment_status ?? "unpaid",
+    paidAmount: row.paid_amount ?? 0,
     createdAt: row.created_at,
+    expiresAt: row.expires_at,
     confirmedAt: row.confirmed_at,
     subtotal: row.subtotal,
     shippingFee: row.shipping_fee,
-    total: row.subtotal + row.shipping_fee,
+    total,
+    productDiscount,
+    voucherDiscount,
+    voucherCode: row.voucher_code ?? null,
+    redeliveryFee: row.redelivery_fee ?? 0,
     phoneSuffix: row.phone.slice(-3),
     items,
     ...splitOrderItems(items, row.gift_sets),
@@ -51,16 +60,16 @@ async function orderItems(db, id) {
 async function quote(db, cart) {
   const { areaId, items, gifts } = cart;
   const { rows: [area] } = await db.query(`
-    SELECT id, province, district, ward, zone
+    SELECT id, province, district, ward, zone, fee
     FROM cod_shipping_areas
-    WHERE id = $1 AND is_active AND cod_enabled
-  `, [areaId]);
-  if (!area) throw new OrderError(400, "DELIVERY_UNAVAILABLE", "Shop chưa hỗ trợ COD tại khu vực này.");
+    WHERE id = $1 AND is_active AND ($2 = 'sandbox' OR cod_enabled)
+  `, [areaId, cart.paymentMethod ?? "cod"]);
+  if (!area) throw new OrderError(400, "DELIVERY_UNAVAILABLE", "Shop chưa hỗ trợ phương thức đã chọn tại khu vực này.");
 
   const configurations = await resolveGifts(db, gifts);
   const requested = aggregateCartItems(cart);
   const result = await db.query(`
-    SELECT pv.id, p.id AS "productId", pv.name AS "variantName", p.name AS "productName",
+    SELECT pv.id, p.id AS "productId", p.category_id AS "categoryId", pv.name AS "variantName", p.name AS "productName",
       pv.price, ${availableStock} AS available, (pv.is_active AND p.is_active) AS active
     FROM product_variants pv
     JOIN products p ON p.id = pv.product_id
@@ -83,9 +92,14 @@ async function quote(db, cart) {
     }
     return { ...item, productName: variant.productName, variantName: variant.variantName, unitPrice: variant.price };
   });
-  const subtotal = lines.reduce((total, line) => total + line.unitPrice * line.quantity, 0);
-  const shippingFee = subtotal >= 300_000 ? 0 : shippingFees[area.zone];
-  if (subtotal + shippingFee > 2_147_483_647) {
+  const discounts = await prices(db, lines.map(line => ({
+    ...line,
+    productId: variants.get(line.variantId).productId,
+    categoryId: variants.get(line.variantId).categoryId,
+  })), cart.voucherCode);
+  const netSubtotal = discounts.subtotal - discounts.productDiscount - discounts.voucherDiscount;
+  const shippingFee = deliveryFee(area, netSubtotal);
+  if (discounts.subtotal + shippingFee > 2_147_483_647) {
     throw new OrderError(400, "INVALID_TOTAL", "Tổng giá trị đơn vượt giới hạn hệ thống.");
   }
   const priced = new Map(lines.map(line => [line.variantId, line]));
@@ -96,17 +110,20 @@ async function quote(db, cart) {
     const unitPrice = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
     return { ...gift, items, unitPrice, total: unitPrice * gift.setQuantity };
   });
-  const summary = { area, items: lines, subtotal, shippingFee, total: subtotal + shippingFee, ...splitOrderItems(lines, giftSets) };
+  const summary = {
+    area, items: lines, ...discounts, netSubtotal, shippingFee, total: netSubtotal + shippingFee,
+    paymentMethod: cart.paymentMethod ?? "cod", ...splitOrderItems(lines, giftSets),
+  };
   return { ...summary, quoteVersion: digest(summary) };
 }
 
 function createOrdersService(pool) {
   return {
-    async shippingAreas() {
+    async shippingAreas(online = false) {
       const result = await pool.query(`
-        SELECT id, province, district, ward
-        FROM cod_shipping_areas WHERE is_active AND cod_enabled ORDER BY province, district, ward
-      `);
+        SELECT id, province, district, ward, cod_enabled AS "codEnabled"
+        FROM cod_shipping_areas WHERE is_active AND ($1 OR cod_enabled) ORDER BY province, district, ward
+      `, [online]);
       return result.rows;
     },
 
@@ -114,7 +131,7 @@ function createOrdersService(pool) {
       return quote(pool, cartInput(body));
     },
 
-    async create(body) {
+    async create(body, account = null) {
       const input = cartInput(body);
       const contact = contactDetails(body);
       if (typeof body?.requestKey !== "string" || !uuidPattern.test(body.requestKey)
@@ -122,7 +139,7 @@ function createOrdersService(pool) {
         throw new OrderError(400, "INVALID_CHECKOUT", "Vui lòng xem lại đơn trước khi đặt.");
       }
       const requestKey = body.requestKey.toLowerCase();
-      const requestHash = digest({ input, contact, quoteVersion: body.quoteVersion });
+      const requestHash = digest({ input, contact, quoteVersion: body.quoteVersion, ...(account ? { account: account.id } : {}) });
       return transaction(pool, async db => {
         // Cùng một lần đặt chỉ được tạo một đơn, kể cả khi gửi lại sau mất kết nối.
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [requestKey]);
@@ -138,6 +155,9 @@ function createOrdersService(pool) {
         await db.query("SELECT id FROM product_variants WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE", [
           aggregateCartItems(input).map(item => item.variantId),
         ]);
+        if (input.voucherCode) {
+          await db.query("SELECT code FROM shop_vouchers WHERE code = $1 FOR UPDATE", [input.voucherCode]);
+        }
         const summary = await quote(db, input);
         if (summary.quoteVersion !== body.quoteVersion) {
           throw new OrderError(409, "QUOTE_CHANGED", "Đơn giá hoặc phí giao đã thay đổi. Vui lòng xem lại đơn.");
@@ -145,12 +165,17 @@ function createOrdersService(pool) {
         const code = `LENLY-${randomBytes(8).toString("hex").toUpperCase()}`;
         const { rows: [order] } = await db.query(`
           INSERT INTO cod_orders (code, request_key, request_hash, recipient, email, phone,
-            province, district, ward, address, subtotal, shipping_fee, gift_sets)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb) RETURNING *
+            province, district, ward, address, subtotal, shipping_fee, gift_sets, account_id,
+            payment_method, status, expires_at, product_discount, voucher_discount, voucher_code)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,
+            CASE WHEN $15 = 'sandbox' THEN 'awaiting_payment' ELSE 'pending' END,
+            CASE WHEN $15 = 'sandbox' THEN now() + interval '25 minutes' ELSE now() + interval '48 hours' END,
+            $16,$17,$18) RETURNING *
         `, [
           code, requestKey, requestHash, contact.recipient, contact.email, contact.phone,
           summary.area.province, summary.area.district, summary.area.ward, contact.address,
-          summary.subtotal, summary.shippingFee, JSON.stringify(summary.giftSets ?? []),
+          summary.subtotal, summary.shippingFee, JSON.stringify(summary.giftSets ?? []), account?.id ?? null,
+          summary.paymentMethod, summary.productDiscount, summary.voucherDiscount, summary.voucherCode,
         ]);
         for (const item of summary.items) {
           await db.query(`
@@ -158,13 +183,15 @@ function createOrdersService(pool) {
             VALUES ($1,$2,$3,$4,$5,$6)
           `, [order.id, item.variantId, item.productName, item.variantName, item.quantity, item.unitPrice]);
         }
-        await db.query("INSERT INTO cod_order_events (order_id, event, actor) VALUES ($1, 'placed', 'guest')", [order.id]);
+        await db.query("INSERT INTO cod_order_events (order_id, event, actor) VALUES ($1, 'placed', $2)", [
+          order.id, account ? "customer:" + account.id : "guest",
+        ]);
         await db.query("INSERT INTO cod_pending_emails (order_id, recipient_email) VALUES ($1, $2)", [order.id, order.email]);
         return publicOrder(order, summary.items);
       });
     },
 
-    async lookup(body, ipAddress) {
+    async lookup(body, ipAddress, guestOnly = false) {
       const code = cleanText(body?.code).toUpperCase();
       const email = emailValue(body?.contact);
       const phone = phoneValue(body?.contact);
@@ -179,16 +206,20 @@ function createOrdersService(pool) {
         let order;
         if (orderCodePattern.test(code) && (email || phone)) {
           const result = await db.query(`
-            SELECT id, code, phone, subtotal, shipping_fee, created_at, confirmed_at, gift_sets,
-              CASE WHEN status = 'pending' AND expires_at <= now() THEN 'expired' ELSE status END AS status
+            SELECT *, CASE WHEN status IN ('pending','awaiting_payment') AND expires_at <= now()
+              THEN CASE WHEN status = 'awaiting_payment' THEN 'cancelled' ELSE 'expired' END ELSE status END AS actual_status
             FROM cod_orders
-            WHERE code = $1 AND (email = $2 OR phone = $3)
-          `, [code, email, phone]);
+            WHERE code = $1 AND (email = $2 OR phone = $3) AND (NOT $4 OR account_id IS NULL)
+          `, [code, email, phone, guestOnly]);
           order = result.rows[0];
         }
         if (order) {
           await db.query("DELETE FROM cod_lookup_attempts WHERE source_hash = $1", [source]);
-          return { order: publicOrder(order, await orderItems(db, order.id)) };
+          const visible = publicOrder({ ...order, status: order.actual_status }, await orderItems(db, order.id));
+          visible.refunds = (await db.query(
+            "SELECT amount,status,method,due_at AS at FROM shop_refunds WHERE cod_order_id=$1 ORDER BY id", [order.id],
+          )).rows;
+          return { order: visible };
         }
         const failed = await db.query(`
           UPDATE cod_lookup_attempts SET
@@ -207,7 +238,7 @@ function createOrdersService(pool) {
 
     async list() {
       const result = await pool.query(`
-        SELECT code, recipient, subtotal + shipping_fee AS total,
+        SELECT code, recipient, subtotal + shipping_fee - product_discount - voucher_discount + redelivery_fee AS total,
           created_at AS "createdAt", confirmed_at AS "confirmedAt",
           CASE WHEN status = 'pending' AND expires_at <= now() THEN 'expired' ELSE status END AS status,
           (status = 'pending' AND expires_at > now() AND created_at <= now() - interval '24 hours') AS "needsReminder"
@@ -232,11 +263,24 @@ function createOrdersService(pool) {
         province: order.province,
         district: order.district,
         ward: order.ward,
+        events: (await pool.query("SELECT event, actor, occurred_at AS at, details FROM cod_order_events WHERE order_id = $1 ORDER BY id", [order.id])).rows,
       };
     },
 
     async confirm(code, actor) {
       return transaction(pool, async db => {
+        const { rows: [candidate] } = await db.query("SELECT id,status,expires_at > now() AS valid FROM cod_orders WHERE code=$1 FOR UPDATE", [code]);
+        if (candidate?.status === "pending" && candidate.valid) {
+          await db.query("SELECT v.id FROM product_variants v JOIN cod_order_items i ON i.variant_id=v.id "
+            + "WHERE i.order_id=$1 ORDER BY v.id FOR UPDATE OF v", [candidate.id]);
+          const { rows } = await db.query(
+            "SELECT v.stock_quantity,i.quantity FROM cod_order_items i JOIN product_variants v ON v.id=i.variant_id WHERE i.order_id=$1",
+            [candidate.id],
+          );
+          if (rows.some(row => row.stock_quantity < row.quantity)) {
+            throw new OrderError(409,"PHYSICAL_STOCK_SHORT","Tồn thực tế không đủ. Từ chối hoặc liên hệ khách trước khi tiếp tục.");
+          }
+        }
         const result = await db.query(`
           UPDATE cod_orders SET status = 'confirmed', confirmed_at = now(), confirmed_by = $2
           WHERE code = $1 AND status = 'pending' AND expires_at > now()
@@ -259,8 +303,11 @@ function createOrdersService(pool) {
     async maintain() {
       await pool.query(`
         WITH expired AS (
-          UPDATE cod_orders SET status = 'expired'
-          WHERE status = 'pending' AND expires_at <= now() RETURNING id
+          UPDATE cod_orders SET status = CASE WHEN status = 'awaiting_payment' THEN 'cancelled' ELSE 'expired' END,
+            voucher_released_at = CASE WHEN voucher_code IS NOT NULL AND EXISTS (
+              SELECT 1 FROM shop_vouchers WHERE code = voucher_code AND ends_at > now()
+            ) THEN COALESCE(voucher_released_at, now()) ELSE voucher_released_at END
+          WHERE status IN ('pending','awaiting_payment') AND expires_at <= now() RETURNING id
         )
         INSERT INTO cod_order_events (order_id, event, actor)
         SELECT id, 'expired', 'system' FROM expired ON CONFLICT DO NOTHING
@@ -276,4 +323,4 @@ function createOrdersService(pool) {
   };
 }
 
-module.exports = { createOrdersService };
+module.exports = { createOrdersService, transaction, orderItems, publicOrder };

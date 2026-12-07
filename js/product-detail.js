@@ -31,6 +31,7 @@ import { categoryLabels } from './products.js';
 
 import { getProductById } from './product-utils.js';
 import { addSingle } from './cart.js';
+import { getPurchaseItem, usePurchaseCatalog, usesSampleCatalog } from './purchase-catalog.js';
 
 
 // ======================================================
@@ -410,7 +411,7 @@ function renderProduct(product) {
 
     setText(
         elements.productCategoryValue,
-        product.category
+        product.categoryLabel ?? categoryLabels[product.category] ?? product.category
     );
 
     setText(
@@ -942,7 +943,8 @@ function handleAddToCart() {
 
         const result = addSingle(
             currentProduct.id,
-            quantity
+            quantity,
+            currentProduct.variantId
         );
 
 
@@ -1010,7 +1012,7 @@ function handleAddToCart() {
 /**
  * Khởi tạo trang chi tiết sản phẩm.
  */
-function initializeProductDetail() {
+async function initializeProductDetail() {
 
     // --------------------------------------------------
     // 11.1. Cấu hình đường dẫn quay lại
@@ -1041,9 +1043,40 @@ function initializeProductDetail() {
 
     try {
 
-        currentProduct = getProductById(
-            productId.trim()
-        );
+        if (usesSampleCatalog()) currentProduct = getProductById(productId.trim());
+        else {
+            const response = await fetch('./api/products/' + encodeURIComponent(productId.trim()),{
+                headers:{ Accept:'application/json' },cache:'no-store',signal:AbortSignal.timeout(8000),
+            });
+            if (!response.ok) throw new Error(response.status === 404 ? 'Không tìm thấy sản phẩm đang bán.' : 'Không tải được sản phẩm.');
+            const { data } = await response.json();
+            usePurchaseCatalog([data]);
+            currentProduct = getPurchaseItem({ productId:data.id });
+            const picker = document.getElementById('detail-variant-picker');
+            const custom = document.getElementById('detail-order-custom');
+            const offerCustom = () => {
+                custom.hidden = !currentProduct.customEnabled;
+                custom.href = './custom-m4.html?variant=' + encodeURIComponent(currentProduct.variantId);
+            };
+            if (data.variants.length > 1) {
+                const select = picker.querySelector('select');
+                for (const variant of data.variants) {
+                    const label = [variant.name,variant.color,variant.size,variant.stockQuantity > 0 ? '' : 'Hết hàng'].filter(Boolean).join(' · ');
+                    select.add(new Option(label,variant.id));
+                }
+                select.value = currentProduct.variantId;
+                select.addEventListener('change',()=>{
+                    currentProduct = getPurchaseItem({ productId:data.id,variantId:select.value });
+                    elements.productQuantity.value = 1;
+                    clearMessage();
+                    renderProduct(currentProduct);
+                    updateQuantityButtons();
+                    offerCustom();
+                });
+                picker.hidden = false;
+            }
+            offerCustom();
+        }
 
     } catch (error) {
 

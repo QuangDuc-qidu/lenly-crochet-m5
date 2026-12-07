@@ -4,7 +4,15 @@ import { getPurchaseItem, usePurchaseCatalog } from './purchase-catalog.js';
 
 const find = selector => document.querySelector(selector);
 const message = find('[data-message]');
-const statuses = { pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', expired: 'Đã hủy do quá hạn' };
+const statuses = {
+    pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', expired: 'Đã hủy do quá hạn',
+    awaiting_payment: 'Chờ thanh toán', preparing: 'Đang chuẩn bị hàng', shipping: 'Đang giao',
+    delivery_failed: 'Giao hàng thất bại', completed: 'Hoàn thành', cancelled: 'Đã hủy',
+};
+const paymentLabels = {
+    unpaid: 'Chưa thanh toán', processing: 'Đang xử lý', payment_failed: 'Thanh toán thất bại',
+    paid: 'Đã thanh toán', refund_pending: 'Chờ hoàn tiền', refunding:'Đang hoàn tiền', refunded: 'Đã hoàn tiền', refund_failed: 'Hoàn tiền thất bại',
+};
 
 function node(tag, text) {
     const element = document.createElement(tag);
@@ -32,6 +40,7 @@ async function api(path, body) {
     if (!response.ok) {
         const error = new Error(payload.error?.message ?? 'Không thể xử lý yêu cầu lúc này.');
         error.status = response.status;
+        error.code = payload.error?.code;
         throw error;
     }
     return payload.data;
@@ -41,8 +50,11 @@ function totals(element, data) {
     element.replaceChildren();
     for (const [label, text] of [
         ['Tiền hàng', formatPrice(data.subtotal)],
+        ...(data.productDiscount ? [['Khuyến mãi', '-' + formatPrice(data.productDiscount)]] : []),
+        ...(data.voucherDiscount ? [['Voucher', '-' + formatPrice(data.voucherDiscount)]] : []),
         ['Phí giao', formatPrice(data.shippingFee)],
-        ['Tổng thanh toán khi nhận', formatPrice(data.total)],
+        ...(data.redeliveryFee ? [['Phí giao lại', formatPrice(data.redeliveryFee)]] : []),
+        ['Tổng thanh toán', formatPrice(data.total)],
     ]) {
         element.append(node('dt', label), node('dd', text));
     }
@@ -70,11 +82,34 @@ function fillOrder(element, order) {
     totals(prices, order);
     element.replaceChildren(
         node('p', `Mã đơn ${order.code}`),
-        node('p', `${statuses[order.status]} · COD · Chưa thanh toán`),
+        node('p', [statuses[order.status], order.paymentMethod === 'sandbox' ? 'Thanh toán thử nghiệm' : 'COD',
+            paymentLabels[order.paymentStatus]].filter(Boolean).join(' · ')),
         list,
         prices,
     );
     if (order.phoneSuffix) element.append(node('p', `Điện thoại •••${order.phoneSuffix}`));
+    for (const refund of order.refunds ?? []) {
+        element.append(node('p',[paymentLabels[refund.status],formatPrice(refund.amount),refund.method].join(' · ')));
+    }
+}
+
+function paymentButton(element, order, contact) {
+    if (order.status !== 'awaiting_payment') return;
+    const button = node('button', 'Tiếp tục thanh toán thử nghiệm');
+    button.type = 'button';
+    button.className = 'button button-primary';
+    button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+            const payment = await api('./api/order-flow/payments/start', { kind: 'ready', code: order.code, contact });
+            sessionStorage.setItem('lenly-payment-return', './track-order.html?code=' + encodeURIComponent(order.code));
+            location.assign(payment.url);
+        } catch (error) {
+            show(error.message, true);
+            button.disabled = false;
+        }
+    });
+    element.append(button);
 }
 
 async function checkout() {
@@ -88,7 +123,11 @@ async function checkout() {
         show('Giỏ đang trống. Chọn sản phẩm để tiếp tục.');
         return;
     }
-    const [catalog, areas] = await Promise.all([api('./api/products'), api('./api/order-flow/shipping-areas')]);
+    const [catalog, areas, payment] = await Promise.all([
+        api('./api/products'), api('./api/order-flow/shipping-areas?method=sandbox'),
+        api('./api/order-flow/payments/config').catch(() => null),
+    ]);
+    find('[data-online-payment]').disabled = !payment?.enabled;
     if (!areas.length) {
         show('Shop chưa cấu hình khu vực giao COD.', true);
         return;
@@ -96,7 +135,38 @@ async function checkout() {
     for (const area of areas) {
         const option = node('option', `${area.province} · ${area.district} · ${area.ward}`);
         option.value = area.id;
+        option.dataset.cod = String(area.codEnabled !== false);
         form.elements.areaId.append(option);
+    }
+    const areaSelect = form.elements.areaId;
+    const updateAreas = () => {
+        const online = form.elements.paymentMethod.value === 'sandbox';
+        for (const option of areaSelect.options) option.disabled = !online && option.dataset.cod === 'false';
+        if (areaSelect.selectedOptions[0]?.disabled) areaSelect.value = '';
+    };
+    updateAreas();
+    form.elements.paymentMethod.addEventListener('change', updateAreas);
+    const account = await api('./api/order-flow/account').catch(() => null);
+    if (account) {
+        form.elements.email.value = account.email;
+        form.elements.recipient.value = account.name;
+        const addresses = await api('./api/order-flow/account/addresses').catch(() => []);
+        const saved = form.elements.savedAddress;
+        find('[data-saved-address]').hidden = !addresses.length;
+        for (const address of addresses) {
+            const option = node('option', address.recipient + ' · ' + address.address);
+            option.value = address.id;
+            saved.append(option);
+        }
+        saved.addEventListener('change', () => {
+            const address = addresses.find(item => item.id === saved.value);
+            if (!address) return;
+            for (const key of ['recipient','phone','address']) form.elements[key].value = address[key];
+            if ([...areaSelect.options].some(option => option.value === address.area_id && !option.disabled)) {
+                areaSelect.value = address.area_id;
+            }
+            resetQuote();
+        });
     }
     const products = new Map(catalog.map(product => [product.id, product]));
     usePurchaseCatalog(catalog);
@@ -182,13 +252,15 @@ async function checkout() {
         try {
             if (!summary) {
                 const version = formVersion;
-                const quoted = await api('./api/order-flow/cod/quote', { areaId: fields.areaId, ...selection });
+                const quoted = await api('./api/order-flow/cod/quote', {
+                    areaId: fields.areaId, voucherCode: fields.voucherCode, paymentMethod: fields.paymentMethod, ...selection,
+                });
                 if (version !== formVersion) return;
                 summary = quoted;
                 totals(quoteArea, summary);
                 requestKey = crypto.randomUUID();
-                button.textContent = 'Xác nhận đặt COD';
-                show('Kiểm tra tổng tiền rồi xác nhận đặt COD.');
+                button.textContent = fields.paymentMethod === 'cod' ? 'Xác nhận đặt COD' : 'Xác nhận đặt và thanh toán';
+                show('Kiểm tra tổng tiền rồi xác nhận đặt hàng.');
                 return;
             }
             const order = await api('./api/order-flow/cod/orders', {
@@ -198,13 +270,15 @@ async function checkout() {
             form.hidden = true;
             find('[data-order-result]').hidden = false;
             fillOrder(find('[data-result-content]'), order);
+            paymentButton(find('[data-result-content]'), order, fields.email);
             find('[data-track-link]').href = './track-order.html?code=' + encodeURIComponent(order.code);
             show(updatedCart?.ok === false
                 ? 'Đơn đã được tạo. Giỏ trên máy chưa lưu được thay đổi. Hãy giữ mã đơn để tra cứu.'
                 : 'Hãy lưu mã đơn để tra cứu cùng email hoặc số điện thoại.');
         } catch (error) {
-            if (error.status === 409) resetQuote();
-            show(error.message, true);
+            if (error.status === 409 || error.code === 'VOUCHER_INVALID') resetQuote();
+            if (error.code === 'VOUCHER_INVALID') form.elements.voucherCode.value = '';
+            show(error.message + (error.code === 'VOUCHER_INVALID' ? ' Đã gỡ mã. Bấm xem lại giá để cập nhật tổng.' : ''), true);
         } finally {
             button.disabled = false;
         }
@@ -222,8 +296,35 @@ function tracking() {
         result.hidden = true;
         show('');
         try {
-            const order = await api('./api/order-flow/cod/lookup', Object.fromEntries(new FormData(form)));
+            const fields = Object.fromEntries(new FormData(form));
+            const order = await api('./api/order-flow/cod/lookup', fields);
             fillOrder(find('[data-result-content]'), order);
+            paymentButton(find('[data-result-content]'), order, fields.contact);
+            if (['awaiting_payment','pending'].includes(order.status)) {
+                const cancel = node('form');
+                cancel.className = 'order-fields';
+                const label = node('label','Lý do hủy đơn');
+                const reason = node('input');
+                reason.required = true;
+                reason.maxLength = 500;
+                const cancelButton = node('button','Gửi yêu cầu hủy');
+                cancelButton.className = 'button button-primary';
+                label.append(reason);
+                cancel.append(label,cancelButton);
+                cancel.addEventListener('submit', async event => {
+                    event.preventDefault();
+                    cancelButton.disabled = true;
+                    try {
+                        await api('./api/order-flow/cod/cancel',{ ...fields,reason:reason.value });
+                        form.requestSubmit();
+                    } catch (error) {
+                        show(error.message,true);
+                    } finally {
+                        cancelButton.disabled = false;
+                    }
+                });
+                find('[data-result-content]').append(cancel);
+            }
             result.hidden = false;
         } catch (error) {
             show(error.message, true);

@@ -3,6 +3,10 @@ const { createHash, randomBytes, timingSafeEqual } = require("node:crypto");
 const { createOrdersService } = require("./service");
 const { giftTemplates } = require("./gifts");
 const { OrderError, orderCodePattern } = require("./validation");
+const { createAccounts } = require("./accounts");
+const { addM4Routes } = require("./m4-routes");
+const { availablePayments } = require("./payments");
+const { createFulfillment } = require("./fulfillment");
 
 const sessionAge = 8 * 60 * 60 * 1000;
 const loginWindow = 15 * 60 * 1000;
@@ -11,6 +15,8 @@ const passwordHash = value => createHash("sha256").update(value).digest();
 function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
   const router = express.Router();
   const orders = createOrdersService(pool);
+  const accounts = createAccounts(pool);
+  const fulfillment = createFulfillment(pool);
   const sessions = new Map();
   const rejectedLogins = new Map();
   const adminName = process.env.M3_ADMIN_NAME?.trim() || "admin";
@@ -22,10 +28,19 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
     return { token, session: sessions.get(token) };
   }
 
-  function requireAdmin(req, res, next) {
+  async function requireAdmin(req, res, next) {
     const { token, session } = sessionFrom(req);
     if (!session || session.expires <= Date.now()) {
       sessions.delete(token);
+      try {
+        const account = await accounts.current(req);
+        if (account?.role === "admin") {
+          req.adminName = "account:" + account.id;
+          return next();
+        }
+      } catch (error) {
+        return sendError(res, 503, "ADMIN_UNAVAILABLE", "Chưa kiểm tra được quyền quản trị.");
+      }
       return sendError(res, 401, "ADMIN_REQUIRED", "Vui lòng đăng nhập quản trị.");
     }
     req.adminName = session.name;
@@ -61,8 +76,8 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
     next();
   });
 
-  router.get("/shipping-areas", endpoint(async (_req, res) => {
-    res.json({ data: await orders.shippingAreas() });
+  router.get("/shipping-areas", endpoint(async (req, res) => {
+    res.json({ data: await orders.shippingAreas(req.query.method === "sandbox") });
   }));
 
   router.get("/gift-sets", endpoint(async (_req, res) => {
@@ -74,7 +89,10 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
   }));
 
   router.post("/cod/orders", endpoint(async (req, res) => {
-    res.status(201).json({ data: await orders.create(req.body) });
+    if (req.body?.paymentMethod === "sandbox" && !availablePayments().enabled) {
+      throw new OrderError(503, "PAYMENT_UNAVAILABLE", "Thanh toán thử nghiệm chưa có cấu hình.");
+    }
+    res.status(201).json({ data: await orders.create(req.body, await accounts.current(req)) });
   }));
 
   router.post("/cod/lookup", endpoint(async (req, res) => {
@@ -86,6 +104,13 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
       return sendError(res, 404, "LOOKUP_FAILED", "Không tìm thấy đơn hàng phù hợp.");
     }
     res.json({ data: result.order });
+  }));
+
+  router.post("/cod/cancel", endpoint(async (req,res) => {
+    const result = await orders.lookup(req.body,req.ip,true);
+    if (result.locked) return sendError(res,429,"LOOKUP_LIMITED","Tra cứu tạm khóa 15 phút sau nhiều lần thử sai.");
+    if (!result.order) return sendError(res,404,"LOOKUP_FAILED","Không tìm thấy đơn hàng phù hợp.");
+    res.json({ data:await fulfillment.update(result.order.code,{ action:"cancelled",reason:req.body.reason },"guest") });
   }));
 
   router.post("/admin/login", (req, res) => {
@@ -120,14 +145,15 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
     res.json({ data: { name: adminName } });
   });
 
-  router.post("/admin/logout", requireAdmin, (req, res) => {
+  router.post("/admin/logout", requireAdmin, endpoint(async (req, res) => {
     sessions.delete(sessionFrom(req).token);
+    if (req.adminName.startsWith("account:")) await accounts.clear(req,res);
     res.clearCookie("lenly_admin", {
       httpOnly: true, sameSite: "strict", path: "/api/order-flow/admin",
       secure: req.secure || process.env.M3_SECURE_COOKIES === "1",
     });
     res.json({ data: { signedOut: true } });
-  });
+  }));
 
   router.get("/admin/orders", requireAdmin, endpoint(async (_req, res) => {
     res.json({ data: await orders.list() });
@@ -147,6 +173,7 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
     res.json({ data: await orders.confirm(req.params.code, req.adminName) });
   }));
 
+  const maintainCustom = addM4Routes(router, pool, accounts, requireAdmin, endpoint);
   const maintenanceTimer = setInterval(() => {
     const now = Date.now();
     for (const [key, session] of sessions) {
@@ -156,6 +183,8 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
       if (attempt.expires <= now) rejectedLogins.delete(key);
     }
     orders.maintain().catch(error => console.error("Bảo trì đơn COD:", error.code ?? error.name));
+    maintainCustom().catch(error => console.error("Bảo trì đơn đặt làm:", error.code ?? error.name));
+    pool.query("DELETE FROM shop_sessions WHERE expires_at < now()").catch(error => console.error(error.code ?? error.name));
   }, 60_000);
   maintenanceTimer.unref();
   return router;
