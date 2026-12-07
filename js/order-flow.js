@@ -1,5 +1,6 @@
-import { getCart, removeCartLine } from './cart.js';
+import { getCart, removePurchasedLines } from './cart.js';
 import { formatPrice } from './product-utils.js';
+import { getPurchaseItem, usePurchaseCatalog } from './purchase-catalog.js';
 
 const find = selector => document.querySelector(selector);
 const message = find('[data-message]');
@@ -51,8 +52,18 @@ function totals(element, data) {
 function fillOrder(element, order) {
     const list = node('ul');
     list.className = 'order-data';
-    for (const item of order.items) {
+    for (const item of order.singleItems ?? order.items) {
         list.append(node('li', `${item.productName} · ${item.variantName} × ${item.quantity} · ${formatPrice(item.unitPrice)} / món`));
+    }
+    for (const gift of order.giftSets ?? []) {
+        const row = node('li');
+        row.append(node('strong', `${gift.name} × ${gift.setQuantity} bộ · ${formatPrice(gift.unitPrice)}/bộ`));
+        const parts = node('ul');
+        for (const item of gift.items) {
+            parts.append(node('li', `${item.productName} · ${item.variantName} × ${item.quantity}/bộ · ${formatPrice(item.unitPrice)}/món`));
+        }
+        row.append(parts, node('p', 'Gói cơ bản miễn phí cho từng bộ.'));
+        list.append(row);
     }
     const prices = node('dl');
     prices.className = 'order-totals';
@@ -72,10 +83,6 @@ async function checkout() {
     const button = find('[data-checkout-action]');
     const direct = new URLSearchParams(location.search).get('product');
     const cart = direct ? [] : getCart().lines;
-    if (cart.some(line => line.type === 'gift')) {
-        show('Checkout bộ quà đang được chuẩn bị. Bạn có thể đặt riêng hàng mua lẻ từ trang Sản phẩm.', true);
-        return;
-    }
     const cartLines = direct ? [{ productId: direct, quantity: 1 }] : cart;
     if (!cartLines.length) {
         show('Giỏ đang trống. Chọn sản phẩm để tiếp tục.');
@@ -92,10 +99,29 @@ async function checkout() {
         form.elements.areaId.append(option);
     }
     const products = new Map(catalog.map(product => [product.id, product]));
+    usePurchaseCatalog(catalog);
     const controls = [];
+    const gifts = [];
     for (const line of cartLines) {
+        if (line.type === 'gift') {
+            const block = node('div');
+            block.className = 'order-line';
+            block.append(node('h3', `${line.name} × ${line.setQuantity} bộ`));
+            const parts = node('ul');
+            const items = line.items.map(item => {
+                const product = getPurchaseItem(item);
+                const variantId = item.variantId ?? product?.variantId ?? item.productId + '-DEFAULT';
+                const name = product ? `${product.name} · ${product.variantName}` : variantId;
+                parts.append(node('li', `${name} × ${item.quantity}/bộ`));
+                return { variantId, quantity: item.quantity };
+            });
+            block.append(parts, node('p', 'Gói cơ bản miễn phí cho từng bộ. Bạn có thể chỉnh số bộ trong giỏ hàng.'));
+            find('[data-lines]').append(block);
+            gifts.push({ giftSetId: line.giftSetId, setQuantity: line.setQuantity, items });
+            continue;
+        }
         const product = products.get(line.productId);
-        if (!product || !product.variants.some(variant => variant.stockQuantity > 0)) {
+        if (direct && !product?.variants.some(variant => variant.stockQuantity > 0)) {
             show(`Sản phẩm ${line.productId} đang hết hàng hoặc ngừng bán. Vui lòng quay lại kiểm tra giỏ.`, true);
             return;
         }
@@ -104,15 +130,22 @@ async function checkout() {
         const label = node('label', 'Biến thể');
         const select = node('select');
         select.required = true;
-        for (const variant of product.variants) {
+        const variants = product?.variants ?? [];
+        const preferredId = line.variantId ?? (variants.find(variant => variant.id === line.productId + '-DEFAULT')
+            ?? variants.find(variant => variant.stockQuantity > 0) ?? variants[0])?.id ?? line.productId + '-DEFAULT';
+        for (const variant of variants) {
             const description = [variant.name, variant.color, variant.size, formatPrice(variant.price)].filter(Boolean).join(' · ');
             const option = node('option', variant.stockQuantity ? description : `${description} · Hết hàng`);
             option.value = variant.id;
-            option.disabled = !variant.stockQuantity;
+            option.disabled = variant.id !== preferredId && !variant.stockQuantity;
             select.append(option);
         }
-        const preferred = product.variants.find(variant => variant.id === product.id + '-DEFAULT' && variant.stockQuantity > 0);
-        if (preferred) select.value = preferred.id;
+        if (!variants.some(variant => variant.id === preferredId)) {
+            const unavailable = node('option', `${preferredId} không còn bán`);
+            unavailable.value = preferredId;
+            select.prepend(unavailable);
+        }
+        select.value = preferredId;
         label.append(select);
         const quantityLabel = node('label', 'Số lượng');
         const quantity = node('input');
@@ -123,7 +156,7 @@ async function checkout() {
         quantity.required = true;
         quantity.value = line.quantity;
         quantityLabel.append(quantity);
-        block.append(node('h3', product.name), label, quantityLabel);
+        block.append(node('h3', product?.name ?? line.productId), label, quantityLabel);
         find('[data-lines]').append(block);
         controls.push({ select, quantity });
     }
@@ -145,10 +178,11 @@ async function checkout() {
         show('');
         const fields = Object.fromEntries(new FormData(form));
         const items = controls.map(({ select, quantity }) => ({ variantId: select.value, quantity: Number(quantity.value) }));
+        const selection = { items, ...(gifts.length ? { gifts } : {}) };
         try {
             if (!summary) {
                 const version = formVersion;
-                const quoted = await api('./api/order-flow/cod/quote', { areaId: fields.areaId, items });
+                const quoted = await api('./api/order-flow/cod/quote', { areaId: fields.areaId, ...selection });
                 if (version !== formVersion) return;
                 summary = quoted;
                 totals(quoteArea, summary);
@@ -158,20 +192,16 @@ async function checkout() {
                 return;
             }
             const order = await api('./api/order-flow/cod/orders', {
-                ...fields, items, requestKey, quoteVersion: summary.quoteVersion,
+                ...fields, ...selection, requestKey, quoteVersion: summary.quoteVersion,
             });
-            if (!direct) {
-                // Chỉ xóa dòng đã đặt còn cùng số lượng. Dòng được sửa ở tab khác được giữ lại.
-                for (const line of cart) {
-                    const current = getCart().lines.find(item => item.lineId === line.lineId);
-                    if (current?.quantity === line.quantity) removeCartLine(line.lineId);
-                }
-            }
+            const updatedCart = direct ? null : removePurchasedLines(cart);
             form.hidden = true;
             find('[data-order-result]').hidden = false;
             fillOrder(find('[data-result-content]'), order);
             find('[data-track-link]').href = './track-order.html?code=' + encodeURIComponent(order.code);
-            show('Hãy lưu mã đơn để tra cứu cùng email hoặc số điện thoại.');
+            show(updatedCart?.ok === false
+                ? 'Đơn đã được tạo. Giỏ trên máy chưa lưu được thay đổi. Hãy giữ mã đơn để tra cứu.'
+                : 'Hãy lưu mã đơn để tra cứu cùng email hoặc số điện thoại.');
         } catch (error) {
             if (error.status === 409) resetQuote();
             show(error.message, true);

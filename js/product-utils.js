@@ -19,14 +19,14 @@ export function getProductDetailUrl(id, { detailReady = true } = {}) {
  * Mã lặp được cộng đủ; không sửa items, products hay stockDemo.
  * Bộ rỗng trả 0; sai cấu trúc/mã/số lượng ném lỗi cho UI xử lý.
  */
-export function getItemsTotal(items) {
+export function getItemsTotal(items, resolveProduct = item => getProductById(item.productId)) {
   if (!Array.isArray(items)) throw new TypeError('Danh sách món phải là mảng.');
   let total = 0;
   for (const item of items) {
     if (!item || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) {
       throw new TypeError('Số lượng mỗi món phải là số nguyên dương an toàn.');
     }
-    const product = getProductById(item.productId);
+    const product = resolveProduct(item);
     if (!product) throw new RangeError('Mã sản phẩm không tồn tại.');
     if (!Number.isSafeInteger(product.price) || product.price < 0) {
       throw new RangeError('Giá sản phẩm không hợp lệ.');

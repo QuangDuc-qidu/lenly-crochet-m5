@@ -55,7 +55,7 @@ export function initProductsPage() {
     if (!button || !list.contains(button) || button.disabled) return;
     const product = sourceProducts.find((item) => item.id === button.dataset.addProduct);
     if (!product || product.cartAvailable === false || product.stockDemo < 1) return;
-    const result = addSingle(button.dataset.addProduct, 1);
+    const result = addSingle(product.id, 1, product.variantId);
     if (feedback) {
       feedback.textContent = result.ok
         ? `Đã thêm ${product.name} vào giỏ.`

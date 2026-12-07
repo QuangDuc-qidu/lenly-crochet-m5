@@ -38,13 +38,8 @@ function contactDetails(body) {
   return { recipient, email, phone, address };
 }
 
-function cartInput(body) {
-  const areaId = cleanText(body?.areaId);
-  const items = body?.items;
-  if (!areaId || areaId.length > 64) throw invalid("Vui lòng chọn khu vực giao hàng.");
-  if (!Array.isArray(items) || !items.length || items.length > 30) {
-    throw invalid("Đơn COD cần từ 1 đến 30 dòng hàng có sẵn.");
-  }
+function normalizeItems(items) {
+  if (!Array.isArray(items) || items.length > 30) throw invalid("Danh sách món không hợp lệ.");
   const quantities = new Map();
   for (const item of items) {
     const id = item?.variantId;
@@ -56,11 +51,45 @@ function cartInput(body) {
     if (total > 99) throw invalid("Số lượng tối đa mỗi biến thể là 99.");
     quantities.set(id, total);
   }
-  return {
-    areaId,
-    items: [...quantities].sort(([a], [b]) => a.localeCompare(b))
-      .map(([variantId, quantity]) => ({ variantId, quantity })),
-  };
+  return [...quantities].sort(([a], [b]) => a.localeCompare(b))
+    .map(([variantId, quantity]) => ({ variantId, quantity }));
 }
 
-module.exports = { OrderError, orderCodePattern, cleanText, emailValue, phoneValue, contactDetails, cartInput };
+function aggregateCartItems({ items, gifts = [] }) {
+  const quantities = new Map();
+  function add(variantId, quantity) {
+    const total = (quantities.get(variantId) ?? 0) + quantity;
+    if (total > 99) throw invalid(`Tối đa 99 món cho biến thể ${variantId} trong toàn giỏ.`);
+    quantities.set(variantId, total);
+  }
+  for (const item of items) add(item.variantId, item.quantity);
+  for (const gift of gifts) for (const item of gift.items) add(item.variantId, item.quantity * gift.setQuantity);
+  return [...quantities].sort(([a], [b]) => a.localeCompare(b))
+    .map(([variantId, quantity]) => ({ variantId, quantity }));
+}
+
+function cartInput(body) {
+  const areaId = cleanText(body?.areaId);
+  if (!areaId || areaId.length > 64) throw invalid("Vui lòng chọn khu vực giao hàng.");
+  const items = normalizeItems(body?.items);
+  const rawGifts = body.gifts === undefined ? [] : body.gifts;
+  if (!Array.isArray(rawGifts) || rawGifts.length > 30 || body.items.length + rawGifts.length > 30) {
+    throw invalid("Đơn COD hỗ trợ tối đa 30 dòng hàng lẻ và bộ quà.");
+  }
+  const gifts = rawGifts.map(gift => {
+    if (typeof gift?.giftSetId !== "string" || !variantIdPattern.test(gift.giftSetId)
+      || !Number.isInteger(gift.setQuantity) || gift.setQuantity < 1 || gift.setQuantity > 99) {
+      throw invalid("Mã bộ mẫu hoặc số bộ không hợp lệ.");
+    }
+    const selection = normalizeItems(gift.items);
+    if (!selection.length) throw invalid("Bộ quà phải có ít nhất một món.");
+    return { giftSetId: gift.giftSetId, setQuantity: gift.setQuantity, items: selection };
+  });
+  if (!items.length && !gifts.length) throw invalid("Đơn COD cần ít nhất một dòng hàng hoặc bộ quà.");
+  // Giữ hình dạng payload cũ để yêu cầu M3 có thể gửi lại sau migration.
+  const cart = { areaId, items, ...(gifts.length ? { gifts } : {}) };
+  aggregateCartItems(cart);
+  return cart;
+}
+
+module.exports = { OrderError, orderCodePattern, cleanText, emailValue, phoneValue, contactDetails, cartInput, aggregateCartItems };

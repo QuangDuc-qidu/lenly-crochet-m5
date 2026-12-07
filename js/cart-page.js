@@ -8,11 +8,10 @@ import {
     updateCartBadge
 } from './cart.js';
 
+import { formatPrice } from './product-utils.js';
 import {
-    getProductById,
-    getItemsTotal,
-    formatPrice
-} from './product-utils.js';
+    fetchPurchaseData, getPurchaseItem, purchaseItemsTotal, usePurchaseCatalog, usesSampleCatalog,
+} from './purchase-catalog.js';
 import { appendGiftWorkspaceDraft } from './storage.js';
 
 const cartLinesElement =
@@ -36,17 +35,23 @@ const totalSetsElement =
 const totalAmountElement =
     document.querySelector('[data-cart-total-amount]');
 
+const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapeHtml = value => String(value).replace(/[&<>"']/g, character => htmlEntities[character]);
+
 function createSingleCartLine(line) {
-    const product = getProductById(line.productId);
+    const product = getPurchaseItem(line);
     const article = document.createElement('article');
 
     article.className = 'cart-line cart-line--single';
     article.dataset.lineId = line.lineId;
 
     if (!product) {
-        article.textContent =
-            `Không tìm thấy sản phẩm ${line.productId}.`;
-
+        article.textContent = `Món ${line.variantId ?? line.productId} không còn bán.`;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.dataset.cartAction = 'remove';
+        remove.textContent = 'Xóa';
+        article.append(remove);
         return article;
     }
 
@@ -55,8 +60,8 @@ function createSingleCartLine(line) {
     article.innerHTML = `
         <img
             class="cart-line__image"
-            src="./${product.image}"
-            alt="${product.name}"
+            src="./${escapeHtml(product.image)}"
+            alt="${escapeHtml(product.name)}"
         >
 
         <div class="cart-line__information">
@@ -64,7 +69,8 @@ function createSingleCartLine(line) {
                 Sản phẩm mua lẻ
             </p>
 
-            <h2>${product.name}</h2>
+            <h2>${escapeHtml(product.name)}</h2>
+            <p>${escapeHtml(product.variantName)}</p>
 
             <p>
                 Đơn giá:
@@ -114,20 +120,19 @@ function createGiftCartLine(line) {
     article.className = 'cart-line cart-line--gift';
     article.dataset.lineId = line.lineId;
 
-    const unitAmount = getItemsTotal(line.items);
-    const lineAmount =
-        unitAmount * line.setQuantity;
+    const hasAllItems = line.items.every(getPurchaseItem);
+    const unitAmount = hasAllItems ? purchaseItemsTotal(line.items) : null;
+    const unitPrice = unitAmount === null ? 'Cần chỉnh lại bộ quà' : formatPrice(unitAmount);
+    const total = unitAmount === null ? 'Chưa tính được' : formatPrice(unitAmount * line.setQuantity);
 
     const itemsHtml = line.items
         .map((item) => {
-            const product =
-                getProductById(item.productId);
+            const product = getPurchaseItem(item);
 
             if (!product) {
                 return `
                     <li>
-                        Không tìm thấy sản phẩm
-                        ${item.productId}.
+                        Món ${escapeHtml(item.variantId ?? item.productId)} không còn bán.
                     </li>
                 `;
             }
@@ -135,12 +140,12 @@ function createGiftCartLine(line) {
             return `
                 <li class="cart-gift-item">
                     <img
-                        src="./${product.image}"
-                        alt="${product.name}"
+                        src="./${escapeHtml(product.image)}"
+                        alt="${escapeHtml(product.name)}"
                     >
 
                     <span>
-                        ${product.name}
+                        ${escapeHtml(product.name)} · ${escapeHtml(product.variantName)}
                         × ${item.quantity}
                     </span>
                 </li>
@@ -154,7 +159,8 @@ function createGiftCartLine(line) {
                 Bộ quà
             </p>
 
-            <h2>${line.name}</h2>
+            <h2>${escapeHtml(line.name)}</h2>
+            <p>Gói cơ bản miễn phí cho từng bộ.</p>
 
             <p>
                 Ngân sách đã chọn:
@@ -167,7 +173,7 @@ function createGiftCartLine(line) {
 
             <p>
                 Giá một bộ:
-                ${formatPrice(unitAmount)}
+                ${unitPrice}
             </p>
 
             <div class="cart-line__quantity">
@@ -191,7 +197,7 @@ function createGiftCartLine(line) {
             <p>
                 Thành tiền:
                 <strong>
-                    ${formatPrice(lineAmount)}
+                    ${total}
                 </strong>
             </p>
 
@@ -260,7 +266,7 @@ function renderCartPage() {
         String(summary.totalSets);
 
     totalAmountElement.textContent =
-        formatPrice(summary.totalAmount);
+        summary.totalAmount === null ? 'Cần cập nhật giỏ' : formatPrice(summary.totalAmount);
 
     /*
      * Cập nhật số trên biểu tượng giỏ hàng.
@@ -373,10 +379,7 @@ function handleCartClick(event) {
         budget: line.budget,
         sourceGiftSetId: line.giftSetId,
         name: getGiftCopyName(line.name),
-        items: line.items.map((item) => ({
-            productId: item.productId,
-            quantity: item.quantity
-        })),
+        items: line.items.map(item => ({ ...item })),
         setQuantity: 1,
         copiedFromLineId: line.lineId
     });
@@ -398,9 +401,12 @@ function handleCartClick(event) {
     }
 }
 
-cartLinesElement.addEventListener(
-    'click',
-    handleCartClick
-);
-
-renderCartPage();
+try {
+    if (!usesSampleCatalog()) usePurchaseCatalog(await fetchPurchaseData('./api/products'));
+    cartLinesElement.addEventListener('click', handleCartClick);
+    renderCartPage();
+} catch (error) {
+    summaryElement.hidden = true;
+    messageElement.textContent = error.message;
+    messageElement.dataset.status = 'error';
+}

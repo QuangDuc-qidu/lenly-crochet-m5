@@ -1,6 +1,7 @@
 const express = require("express");
 const { createHash, randomBytes, timingSafeEqual } = require("node:crypto");
 const { createOrdersService } = require("./service");
+const { giftTemplates } = require("./gifts");
 const { OrderError, orderCodePattern } = require("./validation");
 
 const sessionAge = 8 * 60 * 60 * 1000;
@@ -62,6 +63,10 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
 
   router.get("/shipping-areas", endpoint(async (_req, res) => {
     res.json({ data: await orders.shippingAreas() });
+  }));
+
+  router.get("/gift-sets", endpoint(async (_req, res) => {
+    res.json({ data: await giftTemplates(pool) });
   }));
 
   router.post("/cod/quote", endpoint(async (req, res) => {

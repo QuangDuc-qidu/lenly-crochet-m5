@@ -1027,3 +1027,14 @@ Các nội dung cần kiểm thử sau khi tích hợp:
   tranh cùng biến thể, hết hạn và bảo vệ thông tin tra cứu.
 - Phần xác nhận của nhóm: từng người phụ trách rà và tự chạy lại trên bản chung
   trước khi ghi nhận hoàn thành trong Sheet.
+
+## 07/12/2026 — Nối bộ quà với checkout ở M4.2
+
+- Người yêu cầu: Nguyễn Quang Đức. Công cụ: Codex.
+- Yêu cầu chính: nối bộ quà với PostgreSQL, giỏ và checkout hàng lẻ theo DA02.4,
+  chạy thử và ghi bàn giao trong Docs.
+- Kết quả hỗ trợ: dữ liệu mẫu theo biến thể, lưu cấu hình và giá từng bộ lúc đặt,
+  kiểm tra tồn gộp và giữ tương thích với các đơn COD M3.
+- Kiểm tra bằng công cụ: bộ test Node, PostgreSQL loopback, HTTP và Chrome di
+  động/desktop. Ca chính gồm thiếu tồn, nguồn giá, nhân bản và xác nhận đơn.
+- Phản biện, quyết định ghép và kết quả xác nhận của nhóm: chờ feedback.

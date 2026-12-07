@@ -172,6 +172,8 @@ async function main() {
     assert.equal((await request(api + "/admin/orders/" + pending.code + "/confirm", {}, cookie)).status, 409);
     console.log("PASS Hai đơn tranh tồn, nhắc 24 giờ, hết hạn và trả tồn");
 
+    await verifyGiftCheckout({ request, api, pool, guest, cookie, available: before - 2 });
+
     for (let i = 1; i <= 5; i++) {
       const result = await request(api + "/cod/lookup", { code: order.code, contact: "khac@example.test" });
       assert.equal(result.status, i === 5 ? 429 : 404);
@@ -195,6 +197,66 @@ async function main() {
     smtp.close();
     await pool.end();
   }
+}
+
+async function verifyGiftCheckout({ request, api, pool, guest, cookie, available }) {
+  const templates = await request(api + "/gift-sets");
+  assert.equal(templates.status, 200);
+  assert.equal(templates.data.length, 3);
+  const items = [{ variantId: "KC-001-DEFAULT", quantity: 1 }];
+  const gifts = [{ giftSetId: "GIFT-01", setQuantity: 2, items: [
+    { variantId: "KC-001-DEFAULT", quantity: 1 },
+    { variantId: "HL-001-DEFAULT", quantity: 1 },
+  ] }];
+  const selection = { areaId: guest.areaId, items, gifts };
+  const tooMany = await request(api + "/cod/quote", {
+    ...selection, items: [{ ...items[0], quantity: available - 1 }],
+  });
+  assert.equal(tooMany.status, 409);
+  assert.match(tooMany.error.message, /KC-001-DEFAULT.*hàng lẻ, Món quà nhỏ.*thiếu 1/);
+  const disallowed = await request(api + "/cod/quote", {
+    ...selection, gifts: [{ ...gifts[0], items: [{ variantId: "TL-001-DEFAULT", quantity: 1 }] }],
+  });
+  assert.equal(disallowed.error.code, "GIFT_ITEM_UNAVAILABLE");
+
+  const quote = await request(api + "/cod/quote", selection);
+  assert.equal(quote.data.subtotal, 205_000);
+  assert.equal(quote.data.total, 225_000);
+  assert.equal(quote.data.items.find(item => item.variantId === items[0].variantId).quantity, 3);
+  const checkout = { ...guest, ...selection, quoteVersion: quote.data.quoteVersion, requestKey: randomUUID() };
+  const placed = await request(api + "/cod/orders", checkout);
+  assert.equal(placed.status, 201);
+  const order = placed.data;
+  assert.equal(order.status, "pending");
+  assert.equal(order.singleItems[0].quantity, 1);
+  assert.equal(order.giftSets[0].setQuantity, 2);
+  assert.equal(order.giftSets[0].unitPrice, 80_000);
+  assert.equal((await request(api + "/cod/orders", checkout)).data.code, order.code);
+  assert.equal((await request("/api/products/KC-001")).data.variants[0].stockQuantity, available - 3);
+  const confirmed = await request(api + "/admin/orders/" + order.code + "/confirm", {}, cookie);
+  assert.equal(confirmed.data.status, "confirmed");
+  assert.equal((await request("/api/products/KC-001")).data.variants[0].stockQuantity, available - 3);
+
+  await pool.query("UPDATE product_variants SET price = price + 1000 WHERE id = 'KC-001-DEFAULT'");
+  try {
+    const found = await request(api + "/cod/lookup", { code: order.code, contact: guest.email });
+    assert.equal(found.data.total, 225_000);
+    assert.deepEqual(found.data.giftSets, order.giftSets);
+  } finally {
+    await pool.query("UPDATE product_variants SET price = price - 1000 WHERE id = 'KC-001-DEFAULT'");
+  }
+  await pool.query("UPDATE product_variants SET stock_quantity = 1 WHERE id = 'PK-002-DEFAULT'");
+  const giftOnly = { areaId: guest.areaId, items: [], gifts: [{
+    giftSetId: "GIFT-02", setQuantity: 1, items: [{ variantId: "PK-002-DEFAULT", quantity: 1 }],
+  }] };
+  const last = await request(api + "/cod/quote", giftOnly);
+  assert.equal(last.status, 200);
+  const sameStock = await Promise.all([1, 2].map(() => request(api + "/cod/orders", {
+    ...guest, ...giftOnly, quoteVersion: last.data.quoteVersion, requestKey: randomUUID(),
+  })));
+  assert.deepEqual(sameStock.map(result => result.status).sort(), [201, 409]);
+  console.log("PASS M4.2: đơn chung đủ/thiếu tồn, món ngoài mẫu, giá chốt, gửi lặp và Admin xác nhận");
+  console.log("PASS M4.2: hai đơn chỉ có bộ quà tranh cùng biến thể cuối, một đơn được tạo");
 }
 
 main().catch(error => {

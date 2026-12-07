@@ -8,6 +8,10 @@ function confirmationText(order) {
     "Thanh toán: COD khi nhận hàng.",
     "",
     ...order.lines.map(line => `${line.product_name} · ${line.variant_name} × ${line.quantity} · ${money(line.unit_price)} / món`),
+    ...order.gift_sets.flatMap(gift => [
+      `Cấu hình gói: ${gift.name} × ${gift.setQuantity} bộ · ${money(gift.unitPrice)}/bộ, gói cơ bản miễn phí.`,
+      ...gift.items.map(item => `  ${item.productName} × ${item.quantity}/bộ`),
+    ]),
     `Tiền hàng: ${money(order.subtotal)}`,
     `Phí giao: ${money(order.shipping_fee)}`,
     `Tổng thanh toán: ${money(order.subtotal + order.shipping_fee)}`,
@@ -45,7 +49,7 @@ function startOrderMail(pool) {
     `);
     if (!job) return;
     const { rows: [order] } = await pool.query(`
-      SELECT o.code, o.subtotal, o.shipping_fee, json_agg(
+      SELECT o.code, o.subtotal, o.shipping_fee, o.gift_sets, json_agg(
         json_build_object('product_name', i.product_name, 'variant_name', i.variant_name,
           'quantity', i.quantity, 'unit_price', i.unit_price) ORDER BY i.variant_id
         ) AS lines

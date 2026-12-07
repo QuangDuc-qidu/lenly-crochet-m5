@@ -22,7 +22,8 @@ function copyItems(items, allowEmpty = false) {
   return items.map((item) => {
     check(isObject(item) && isText(item.productId) && isQuantity(item.quantity),
       'Mã hoặc số lượng sản phẩm không hợp lệ.');
-    return { productId: item.productId, quantity: item.quantity };
+    check(item.variantId === undefined || isText(item.variantId), 'Mã biến thể không hợp lệ.');
+    return { productId: item.productId, ...(item.variantId ? { variantId: item.variantId } : {}), quantity: item.quantity };
   });
 }
 
@@ -34,7 +35,9 @@ function copyCart(cart) {
     lineIds.add(line.lineId);
     if (line.type === 'single') {
       check(isText(line.productId) && isQuantity(line.quantity), 'Sản phẩm mua lẻ không hợp lệ.');
-      return { lineId: line.lineId, type: 'single', productId: line.productId, quantity: line.quantity };
+      check(line.variantId === undefined || isText(line.variantId), 'Mã biến thể không hợp lệ.');
+      return { lineId: line.lineId, type: 'single', productId: line.productId,
+        ...(line.variantId ? { variantId: line.variantId } : {}), quantity: line.quantity };
     }
     check(line.type === 'gift', 'Loại dòng giỏ không hợp lệ.');
     check(isText(line.giftSetId) && isText(line.name) && isBudget(line.budget) && isQuantity(line.setQuantity),

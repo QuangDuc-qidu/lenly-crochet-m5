@@ -1,4 +1,5 @@
 import { getProductById } from './product-utils.js';
+import { usePurchaseCatalog } from './purchase-catalog.js';
 
 const validProductId = /^[A-Z]{2}-[0-9]{3}$/;
 const validCategory = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -27,7 +28,7 @@ function toProductCard(product) {
   }
 
   const legacy = getProductById(product.id);
-  // Chi tiết và giỏ cũ chưa đọc API. Chỉ nối khi cùng mặt hàng và cùng giá.
+  // Trang chi tiết cũ chỉ dẫn tiếp khi dữ liệu trùng với catalog hiện hành.
   const detailAvailable = Boolean(legacy && variant.id === defaultId
     && legacy.name === product.name && legacy.price === variant.price);
   return {
@@ -40,7 +41,8 @@ function toProductCard(product) {
     stockDemo: variant.stockQuantity,
     detailAvailable,
     codCheckoutAvailable: product.variants.some(item => item?.stockQuantity > 0),
-    cartAvailable: detailAvailable && legacy.stockDemo === variant.stockQuantity,
+    cartAvailable: true,
+    variantId: variant.id,
   };
 }
 
@@ -57,5 +59,6 @@ export async function fetchProductCards() {
   if (new Set(cards.map(card => card.id)).size !== cards.length) {
     throw new Error('Danh sách API có mã sản phẩm trùng.');
   }
+  usePurchaseCatalog(payload.data);
   return cards;
 }

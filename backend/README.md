@@ -30,6 +30,8 @@ Nếu database đã có bảng và dữ liệu DA03, bỏ qua bước nạp lạ
 Trên nhánh M3, chạy tiếp [003_guest_cod_orders.sql](sql/003_guest_cod_orders.sql)
 và [004_demo_shipping.sql](sql/004_demo_shipping.sql). Script `003` bổ sung bảng
 đơn mua lẻ, trạng thái và lưu vết. Script `004` nạp các vùng giao để thử phí COD.
+Trên nhánh M4.2, chạy thêm [005_gift_checkout.sql](sql/005_gift_checkout.sql) một
+lần sau `004`. Nâng cấp database M3 có sẵn chỉ cần chạy `005`.
 Mở `.env` và điền thông tin PostgreSQL trên máy:
 
 ```env
@@ -120,6 +122,22 @@ và [Admin đơn COD](http://127.0.0.1:3000/admin-orders.html) để kiểm tra 
 Quy tắc và giới hạn hiện tại nằm trong
 [bảng tổng hợp quy tắc Lenly](../docs/bang-tong-hop-quy-tac-lenly.md).
 
+### Kiểm tra checkout chung M4.2
+
+- Mở [Chọn quà](http://127.0.0.1:3000/gift-builder.html). Với ngân sách 100.000đ,
+  chọn Món quà nhỏ. Tăng Móc khóa gấu len lên hai món để thử cảnh báo vượt
+  25.000đ mỗi bộ. Có thể thêm bộ vào giỏ khi đủ tồn bán.
+- Thêm một Móc khóa gấu len mua lẻ và hai bộ đã chỉnh. Với vùng giao mẫu 20.000đ,
+  tổng demo là 315.000đ. Mở giỏ, đặt COD, tra cứu và xác nhận trong Admin.
+- API `GET /api/order-flow/gift-sets` trả mẫu, món có sẵn trong cấu hình và
+  `allowedVariantIds`. Báo phí và đặt COD giữ `items` cho hàng lẻ và nhận thêm
+  `gifts` với `giftSetId`, `setQuantity` và `items` theo biến thể. Đơn hỗn hợp trả
+  `singleItems`, `giftSets` và `items` là tổng nhu cầu theo biến thể.
+- Kiểm thử tự động dùng PostgreSQL loopback và database riêng có tên bắt đầu
+  bằng `lenly_m3_test_`. Nạp SQL 001–005, rồi chạy
+  `node backend/scripts/check-m3-cod.js` từ thư mục gốc. Bộ kiểm thử có ca hồi quy
+  M3 và ca bộ quà đủ/thiếu tồn, đặt lặp, giá đã chốt và xác nhận Admin.
+
 ## Kết quả tự kiểm tra DA01
 
 - Khởi động bằng node server.js: đã chạy được.
@@ -141,7 +159,7 @@ Quy tắc và giới hạn hiện tại nằm trong
 
 ## Giới hạn
 
-Backend hiện chỉ lắng nghe tại 127.0.0.1 trên máy người chạy.
-DA05.2 chỉ nối dữ liệu cho trang danh sách. Chi tiết trên giao diện, giỏ và bộ quà
-vẫn dùng dữ liệu Buổi 3. Chưa triển khai backend lên máy chủ. GitHub Pages tiếp tục
-phục vụ bản xem trước với dữ liệu minh họa.
+Backend mặc định lắng nghe tại 127.0.0.1. Máy chủ Express phục vụ danh sách, bộ
+quà, giỏ, checkout và Admin COD. Trang chi tiết đầy đủ thuộc DA07. M4.2 dùng
+COD và phí giao M3. Voucher thuộc M4.3, Sandbox thuộc M4.5 và quản lý mẫu thuộc
+M4.6b. GitHub Pages dùng catalog minh họa cho bản xem trước tĩnh.

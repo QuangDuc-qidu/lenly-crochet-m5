@@ -1,6 +1,7 @@
 const { createHash, randomBytes } = require("node:crypto");
 const { availabilityJoin, availableStock } = require("./inventory");
-const { OrderError, orderCodePattern, cleanText, emailValue, phoneValue, cartInput, contactDetails } = require("./validation");
+const { OrderError, orderCodePattern, cleanText, emailValue, phoneValue, cartInput, aggregateCartItems, contactDetails } = require("./validation");
+const { resolveGifts, splitOrderItems } = require("./gifts");
 
 const shippingFees = { inner: 20_000, outer: 30_000, other: 40_000 };
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -34,6 +35,7 @@ function publicOrder(row, items) {
     total: row.subtotal + row.shipping_fee,
     phoneSuffix: row.phone.slice(-3),
     items,
+    ...splitOrderItems(items, row.gift_sets),
   };
 }
 
@@ -46,7 +48,8 @@ async function orderItems(db, id) {
   return result.rows;
 }
 
-async function quote(db, { areaId, items }) {
+async function quote(db, cart) {
+  const { areaId, items, gifts } = cart;
   const { rows: [area] } = await db.query(`
     SELECT id, province, district, ward, zone
     FROM cod_shipping_areas
@@ -54,20 +57,29 @@ async function quote(db, { areaId, items }) {
   `, [areaId]);
   if (!area) throw new OrderError(400, "DELIVERY_UNAVAILABLE", "Shop chưa hỗ trợ COD tại khu vực này.");
 
+  const configurations = await resolveGifts(db, gifts);
+  const requested = aggregateCartItems(cart);
   const result = await db.query(`
-    SELECT pv.id, pv.name AS "variantName", p.name AS "productName",
-      pv.price, ${availableStock} AS available
+    SELECT pv.id, p.id AS "productId", pv.name AS "variantName", p.name AS "productName",
+      pv.price, ${availableStock} AS available, (pv.is_active AND p.is_active) AS active
     FROM product_variants pv
     JOIN products p ON p.id = pv.product_id
     ${availabilityJoin}
-    WHERE pv.id = ANY($1::text[]) AND pv.is_active AND p.is_active
-  `, [items.map(item => item.variantId)]);
+    WHERE pv.id = ANY($1::text[])
+  `, [requested.map(item => item.variantId)]);
   const variants = new Map(result.rows.map(row => [row.id, row]));
-  const lines = items.map(item => {
+  const lines = requested.map(item => {
     const variant = variants.get(item.variantId);
-    if (!variant || variant.available < item.quantity) {
+    if (!variant?.active || variant.available < item.quantity) {
+      const sources = configurations
+        .filter(gift => gift.items.some(part => part.variantId === item.variantId))
+        .map(gift => gift.name);
+      if (items.some(single => single.variantId === item.variantId)) sources.unshift("hàng lẻ");
       const name = variant?.productName ?? item.variantId;
-      throw new OrderError(409, "INSUFFICIENT_STOCK", `${name} hiện không đủ số lượng để đặt. Vui lòng sửa giỏ và thử lại.`);
+      const reason = variant?.active ? "thiếu hàng" : "đã ngừng bán hoặc không tồn tại";
+      const available = variant?.active ? variant.available : 0;
+      throw new OrderError(409, "INSUFFICIENT_STOCK",
+        `${name} (${item.variantId}) ${reason} trong ${[...new Set(sources)].join(", ")}. Toàn giỏ cần ${item.quantity}, hiện bán được ${available}, thiếu ${item.quantity - available}. Hãy chỉnh giỏ và thử lại.`);
     }
     return { ...item, productName: variant.productName, variantName: variant.variantName, unitPrice: variant.price };
   });
@@ -76,7 +88,15 @@ async function quote(db, { areaId, items }) {
   if (subtotal + shippingFee > 2_147_483_647) {
     throw new OrderError(400, "INVALID_TOTAL", "Tổng giá trị đơn vượt giới hạn hệ thống.");
   }
-  const summary = { area, items: lines, subtotal, shippingFee, total: subtotal + shippingFee };
+  const priced = new Map(lines.map(line => [line.variantId, line]));
+  const giftSets = configurations.map(gift => {
+    const items = gift.items.map(item => ({
+      ...priced.get(item.variantId), ...item, productId: variants.get(item.variantId).productId,
+    }));
+    const unitPrice = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+    return { ...gift, items, unitPrice, total: unitPrice * gift.setQuantity };
+  });
+  const summary = { area, items: lines, subtotal, shippingFee, total: subtotal + shippingFee, ...splitOrderItems(lines, giftSets) };
   return { ...summary, quoteVersion: digest(summary) };
 }
 
@@ -116,7 +136,7 @@ function createOrdersService(pool) {
         }
         // Khóa biến thể theo thứ tự cố định trước khi đọc lại lượng còn bán.
         await db.query("SELECT id FROM product_variants WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE", [
-          input.items.map(item => item.variantId),
+          aggregateCartItems(input).map(item => item.variantId),
         ]);
         const summary = await quote(db, input);
         if (summary.quoteVersion !== body.quoteVersion) {
@@ -125,12 +145,12 @@ function createOrdersService(pool) {
         const code = `LENLY-${randomBytes(8).toString("hex").toUpperCase()}`;
         const { rows: [order] } = await db.query(`
           INSERT INTO cod_orders (code, request_key, request_hash, recipient, email, phone,
-            province, district, ward, address, subtotal, shipping_fee)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *
+            province, district, ward, address, subtotal, shipping_fee, gift_sets)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb) RETURNING *
         `, [
           code, requestKey, requestHash, contact.recipient, contact.email, contact.phone,
           summary.area.province, summary.area.district, summary.area.ward, contact.address,
-          summary.subtotal, summary.shippingFee,
+          summary.subtotal, summary.shippingFee, JSON.stringify(summary.giftSets ?? []),
         ]);
         for (const item of summary.items) {
           await db.query(`
@@ -159,7 +179,7 @@ function createOrdersService(pool) {
         let order;
         if (orderCodePattern.test(code) && (email || phone)) {
           const result = await db.query(`
-            SELECT id, code, phone, subtotal, shipping_fee, created_at, confirmed_at,
+            SELECT id, code, phone, subtotal, shipping_fee, created_at, confirmed_at, gift_sets,
               CASE WHEN status = 'pending' AND expires_at <= now() THEN 'expired' ELSE status END AS status
             FROM cod_orders
             WHERE code = $1 AND (email = $2 OR phone = $3)
