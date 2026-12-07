@@ -288,10 +288,10 @@ async function checkout() {
 function tracking() {
     const form = find('[data-lookup]');
     const result = find('[data-order-result]');
+    const button = form.querySelector('button');
     form.elements.code.value = new URLSearchParams(location.search).get('code') ?? '';
     form.addEventListener('submit', async event => {
         event.preventDefault();
-        const button = form.querySelector('button');
         button.disabled = true;
         result.hidden = true;
         show('');
@@ -332,6 +332,7 @@ function tracking() {
             button.disabled = false;
         }
     });
+    button.disabled = false;
 }
 
 async function admin() {
