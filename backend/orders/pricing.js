@@ -1,6 +1,12 @@
 const { OrderError } = require("./validation");
 
 const shippingFees = { inner: 20_000, outer: 30_000, other: 40_000 };
+const activeProductPromotions = `
+  SELECT DISTINCT ON (product_id) product_id, percent, combinable
+  FROM shop_promotions
+  WHERE enabled AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now())
+  ORDER BY product_id, percent DESC, id DESC
+`;
 
 function shippingFee(area, netSubtotal) {
   return netSubtotal >= 300_000 ? 0 : (area.fee ?? shippingFees[area.zone]);
@@ -13,9 +19,7 @@ function voucherError(message) {
 async function prices(db, variants, code) {
   const productIds = [...new Set(variants.map(item => item.productId))];
   const promotions = await db.query(
-    "SELECT DISTINCT ON (product_id) product_id, percent, combinable FROM shop_promotions "
-    + "WHERE product_id = ANY($1::text[]) AND enabled AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now()) "
-    + "ORDER BY product_id, percent DESC, id DESC", [productIds],
+    `SELECT * FROM (${activeProductPromotions}) AS active WHERE product_id = ANY($1::text[])`, [productIds],
   );
   const byProduct = new Map(promotions.rows.map(row => [row.product_id, row]));
   let subtotal = 0;
@@ -59,4 +63,4 @@ async function prices(db, variants, code) {
   return { subtotal, productDiscount, voucherDiscount, voucherCode: code };
 }
 
-module.exports = { prices, shippingFee };
+module.exports = { activeProductPromotions, prices, shippingFee };

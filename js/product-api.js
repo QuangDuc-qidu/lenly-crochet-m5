@@ -1,4 +1,5 @@
 import { usePurchaseCatalog } from './purchase-catalog.js';
+import { saleAmount } from './promotion-price.js';
 
 const validProductId = /^[A-Z]{2}-[0-9]{3}$/;
 const validCategory = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -26,6 +27,7 @@ function toProductCard(product) {
     throw new Error('Biến thể API không đúng định dạng.');
   }
 
+  const purchaseVariant = variant.stockQuantity ? variant : product.variants.find(item => item.stockQuantity > 0) ?? variant;
   return {
     id: product.id,
     name: product.name,
@@ -33,12 +35,16 @@ function toProductCard(product) {
     categoryLabel: product.categoryLabel,
     image: product.image,
     price: variant.price,
+    salePrice: saleAmount(purchaseVariant.price, product.promotionPercent),
+    promotionPercent: product.promotionPercent,
     stockDemo: variant.stockQuantity,
     detailFromApi: true,
     material: product.material,
     variants: product.variants,
+    color: variant.color,
+    saleUnit: variant.name,
     customEnabled: product.customEnabled,
-    codCheckoutAvailable: product.variants.some(item => item?.stockQuantity > 0),
+    hasAvailableVariant: product.variants.some(item => item?.stockQuantity > 0),
     cartAvailable: true,
     variantId: variant.id,
   };

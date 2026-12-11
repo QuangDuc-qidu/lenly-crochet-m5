@@ -1,5 +1,8 @@
 import { getGiftCopyName } from './gift-names.js';
+import { isGiftPackaging } from './gift-packaging.js';
+import { renderGiftAddOns } from './gift-add-ons.js';
 import {
+    addSingle,
     getCart,
     setSingleQuantity,
     setGiftQuantity,
@@ -9,10 +12,12 @@ import {
 } from './cart.js';
 
 import { formatPrice } from './product-utils.js';
+import { saleAmount } from './promotion-price.js';
 import {
     fetchPurchaseData, getPurchaseItem, purchaseItemsTotal, usePurchaseCatalog, usesSampleCatalog,
 } from './purchase-catalog.js';
 import { appendGiftWorkspaceDraft } from './storage.js';
+import { gramsPerYarnUnit, isMeasuredYarn, minMeasuredYarnGrams, minMeasuredYarnUnits, yarnRollGrams } from './yarn.js';
 
 const cartLinesElement =
     document.querySelector('[data-cart-lines]');
@@ -34,6 +39,8 @@ const totalSetsElement =
 
 const totalAmountElement =
     document.querySelector('[data-cart-total-amount]');
+const giftAddOns = document.querySelector('[data-gift-add-ons]');
+let catalog = [];
 
 const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = value => String(value).replace(/[&<>"']/g, character => htmlEntities[character]);
@@ -55,7 +62,12 @@ function createSingleCartLine(line) {
         return article;
     }
 
-    const lineAmount = product.price * line.quantity;
+    const lineAmount = saleAmount(product.price * line.quantity, product.promotionPercent);
+    const measured = isMeasuredYarn(product);
+    const roll = yarnRollGrams(product.variantId);
+    const quantityLabel = measured ? `${line.quantity * gramsPerYarnUnit} g` : roll ? `${line.quantity} cuộn` : line.quantity;
+    const unitPriceLabel = measured ? `${formatPrice(saleAmount(product.price * minMeasuredYarnUnits, product.promotionPercent))} / ${minMeasuredYarnGrams} g`
+        : formatPrice(saleAmount(product.price, product.promotionPercent)) + (roll ? ' / cuộn' : '');
 
     article.innerHTML = `
         <img
@@ -66,7 +78,7 @@ function createSingleCartLine(line) {
 
         <div class="cart-line__information">
             <p class="cart-line__type">
-                Sản phẩm mua lẻ
+                ${measured ? 'Len theo định lượng' : 'Sản phẩm mua lẻ'}
             </p>
 
             <h2>${escapeHtml(product.name)}</h2>
@@ -74,18 +86,19 @@ function createSingleCartLine(line) {
 
             <p>
                 Đơn giá:
-                ${formatPrice(product.price)}
+                ${unitPriceLabel}
             </p>
 
             <div class="cart-line__quantity">
                 <button
                     type="button"
                     data-cart-action="decrease-single"
+                    ${measured && line.quantity <= minMeasuredYarnUnits ? 'disabled' : ''}
                 >
                     −
                 </button>
 
-                <span>${line.quantity}</span>
+                <span>${quantityLabel}</span>
 
                 <button
                     type="button"
@@ -94,6 +107,8 @@ function createSingleCartLine(line) {
                     +
                 </button>
             </div>
+
+            ${measured && line.quantity < minMeasuredYarnUnits ? `<p>Tăng lên tối thiểu ${minMeasuredYarnGrams} g để đặt hàng.</p>` : ''}
 
             <p>
                 Thành tiền:
@@ -121,9 +136,11 @@ function createGiftCartLine(line) {
     article.dataset.lineId = line.lineId;
 
     const hasAllItems = line.items.every(getPurchaseItem);
+    const hasPackaging = line.items.some(item => isGiftPackaging(getPurchaseItem(item)));
     const unitAmount = hasAllItems ? purchaseItemsTotal(line.items) : null;
     const unitPrice = unitAmount === null ? 'Cần chỉnh lại bộ quà' : formatPrice(unitAmount);
-    const total = unitAmount === null ? 'Chưa tính được' : formatPrice(unitAmount * line.setQuantity);
+    const total = unitAmount === null ? 'Chưa tính được'
+        : formatPrice(purchaseItemsTotal(line.items.map(item => ({ ...item, quantity: item.quantity * line.setQuantity }))));
 
     const itemsHtml = line.items
         .map((item) => {
@@ -160,7 +177,7 @@ function createGiftCartLine(line) {
             </p>
 
             <h2>${escapeHtml(line.name)}</h2>
-            <p>Gói cơ bản miễn phí cho từng bộ.</p>
+            ${hasPackaging ? '' : '<p>Gói cơ bản miễn phí cho từng bộ.</p>'}
 
             <p>
                 Ngân sách đã chọn:
@@ -272,6 +289,10 @@ function renderCartPage() {
      * Cập nhật số trên biểu tượng giỏ hàng.
      */
     updateCartBadge();
+    renderGiftAddOns(giftAddOns, cart.lines, catalog, (productId, variantId) => {
+        showCartResult(addSingle(productId, 1, variantId));
+        messageElement.focus();
+    });
 }
 
 /*
@@ -320,7 +341,6 @@ function handleCartClick(event) {
     }
 
     let result;
-
     if (action === 'increase-single') {
         result = setSingleQuantity(
             lineId,
@@ -330,8 +350,7 @@ function handleCartClick(event) {
 
     if (action === 'decrease-single') {
         if (line.quantity === 1) {
-            messageElement.textContent =
-                'Số lượng tối thiểu là 1. Bạn có thể nhấn Xóa.';
+            messageElement.textContent = 'Bạn có thể nhấn Xóa để bỏ dòng này khỏi giỏ.';
 
             messageElement.dataset.status = 'error';
             return;
@@ -377,6 +396,7 @@ function handleCartClick(event) {
     result = appendGiftWorkspaceDraft({
         version: 1,
         budget: line.budget,
+        minimumBudget: line.minimumBudget,
         sourceGiftSetId: line.giftSetId,
         name: getGiftCopyName(line.name),
         items: line.items.map(item => ({ ...item })),
@@ -402,7 +422,10 @@ function handleCartClick(event) {
 }
 
 try {
-    if (!usesSampleCatalog()) usePurchaseCatalog(await fetchPurchaseData('./api/products'));
+    if (!usesSampleCatalog()) {
+        catalog = await fetchPurchaseData('./api/products');
+        usePurchaseCatalog(catalog);
+    }
     cartLinesElement.addEventListener('click', handleCartClick);
     renderCartPage();
 } catch (error) {

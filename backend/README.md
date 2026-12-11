@@ -117,8 +117,9 @@ không kết nối được PostgreSQL.
 ### Kiểm tra luồng COD M3
 
 Mở [giỏ hàng](http://127.0.0.1:3000/cart.html) sau khi thêm hàng lẻ, hoặc nhấn
-**Mua COD** từ danh sách. Mở [Tra cứu đơn](http://127.0.0.1:3000/track-order.html)
-và [Admin đơn COD](http://127.0.0.1:3000/admin-orders.html) để kiểm tra trạng thái.
+**Mua ngay** từ danh sách. Đăng nhập để tiếp tục đến checkout và chọn COD.
+Kiểm tra đơn mới trong [Tài khoản](http://127.0.0.1:3000/account-m4.html)
+và [Admin đơn COD](http://127.0.0.1:3000/admin-orders.html).
 Quy tắc và giới hạn hiện tại nằm trong
 [bảng tổng hợp quy tắc Lenly](../docs/bang-tong-hop-quy-tac-lenly.md).
 
@@ -134,22 +135,58 @@ Quy tắc và giới hạn hiện tại nằm trong
   `gifts` với `giftSetId`, `setQuantity` và `items` theo biến thể. Đơn hỗn hợp trả
   `singleItems`, `giftSets` và `items` là tổng nhu cầu theo biến thể.
 - Kiểm thử tự động dùng PostgreSQL loopback và database riêng có tên bắt đầu
-  bằng `lenly_m3_test_`. Nạp SQL 001–005, rồi chạy
+  bằng `lenly_m3_test_`. Nạp SQL 001–006, 013–015 và 017 cho bản có tài khoản,
+  rồi chạy
   `node backend/scripts/check-m3-cod.js` từ thư mục gốc. Bộ kiểm thử có ca hồi quy
   M3 và ca bộ quà đủ/thiếu tồn, đặt lặp, giá đã chốt và xác nhận Admin.
 
 ### Chạy bản chức năng M4 trước khi thiết kế M5
 
 Nạp thêm [006_m4_functions.sql](sql/006_m4_functions.sql) một lần sau 005.
-Database trống nạp lần lượt 001–006. Script init-m4-review.js chỉ dùng cho
-database thử mới tên lenly_m4_review. Có khóa migration và ghi nhận từng file.
+Sau 006, nạp lần lượt [013_product_reviews.sql](sql/013_product_reviews.sql),
+[014_shipping_provinces.sql](sql/014_shipping_provinces.sql) và
+[015_account_phone.sql](sql/015_account_phone.sql), rồi
+[017_shipping_rates.sql](sql/017_shipping_rates.sql) để bật hai mức phí giao
+và [018_admin_product_removal.sql](sql/018_admin_product_removal.sql) để hỗ trợ xóa sản phẩm trong Admin.
+Quản lý Lenly lưu hai mức phí cho TP. Hồ Chí Minh và các tỉnh/thành khác.
+Script init-m4-review.js dùng cho database thử
+`lenly_m4_review`. Script tự nạp các migration còn thiếu và ghi nhận từng file.
 Mở [bàn giao M4](../docs/ban-giao-m4-chuc-nang.md) để thử ba luồng trên trình duyệt.
 
-- M4_PAYMENT_MODE=demo bật cổng giả lập để kiểm thử. Không nhập thông tin thẻ.
+Để thử mua vật tư cho mẫu Thú len thỏ trên máy, chạy
+`node backend/scripts/init-m4-review.js --rabbit-diy` từ thư mục gốc với
+database thử `lenly_m4_review`, rồi mở `/product-detail.html?id=TL-001`.
+Tùy chọn này nạp thêm giá và tồn mẫu cho nguyên liệu, phụ liệu và dụng cụ.
+
+Để thử danh mục đủ 15 mẫu trên máy, chạy
+`node backend/scripts/init-m4-review.js --catalog-diy` với database thử này.
+Tùy chọn này nạp khuyến mãi mẫu cho bốn thành phẩm trong
+[016_demo_product_promotions.sql](sql/016_demo_product_promotions.sql).
+Mở `/products.html` để chọn mẫu hoặc `/products.html?view=materials` để xem
+len sợi, phụ liệu và dụng cụ. Mỗi mẫu có lựa chọn mua thành phẩm hoặc mua vật tư.
+Ở danh mục vật tư, chọn màu và cuộn 10 g, 20 g, 50 g hoặc 100 g. Mỗi tổ hợp
+màu và cỡ cuộn có mã biến thể và tồn mẫu riêng theo số cuộn. Len mua theo
+mẫu dùng mã riêng của từng màu và đơn vị kho 5 g, với mức mua tối thiểu
+10 g mỗi màu. Công thức vẫn ghi lượng cần dùng thực tế.
+
+Danh mục local này cũng nạp hộp, nơ và thiệp cho `/gift-builder.html`.
+Thử khoảng 250.000–300.000đ với 3 sản phẩm mỗi bộ, rồi bấm Đổi gợi ý.
+Hộp kraft, nơ hồng và thiệp trơn thêm 25.000đ vào giá một bộ. Đơn hàng
+giữ từng lựa chọn và giữ tồn theo số bộ đã đặt.
+Nhóm `/products.html?view=materials&category=goi-qua` bán lẻ cùng các mã hộp,
+nơ và thiệp. Tồn cần giữ là tổng số mua lẻ và số món có trong tất cả bộ quà.
+
+- Bản hiện tại nhận yêu cầu đặt làm mới qua Zalo. Lịch sử đã lưu vẫn có thể
+  mở trong Quản lý Lenly. `M4_CUSTOM_ORDERS_ONLINE=1` bật lại luồng cũ khi
+  cần kiểm thử F12/F13 trên môi trường riêng.
+- M4_PAYMENT_MODE=demo bật lựa chọn **Thanh toán thử nghiệm (mô phỏng local)**.
+  Checkout ghi rõ VNPay Sandbox chưa kết nối. Không nhập thông tin thẻ.
 - Khi dùng VNPay Sandbox, cấu hình M4_VNPAY_TMN_CODE, M4_VNPAY_HASH_SECRET
   và M4_PUBLIC_ORIGIN. Đăng ký IPN tại /api/order-flow/payments/vnpay/ipn.
+  Khi cấu hình hợp lệ, checkout cho chọn **VNPay Sandbox** và mở cổng sau khi đặt đơn.
   Chỉ IPN có chữ ký, mã Merchant, số tiền và kết quả hợp lệ mới được ghi nhận.
-  Trang quay về chỉ đưa người dùng về đơn để xem trạng thái.
+  Trang quay về đọc kết quả đã ghi nhận từ máy chủ và liên kết tới đơn
+  trong Tài khoản. Khi IPN chưa đến, trang hiển thị đang chờ xác nhận.
 - Kết quả hoàn ghi ở Admin sau khi nhân viên đối chiếu ở cổng thanh toán.
   Cấu hình SMTP để gửi các email chờ. Bản demo lưu hàng đợi.
 - Chạy node backend/scripts/check-m4.js từ gốc repository với PGHOST=127.0.0.1

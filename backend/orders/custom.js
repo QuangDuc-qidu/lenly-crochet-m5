@@ -62,7 +62,7 @@ async function fields(db, body, kind, account, requestedMinimum) {
   if (variantId || kind === "F12") {
     const { rows: [row] } = await db.query(
       "SELECT v.id, v.color, v.size, v.price, p.name FROM product_variants v JOIN products p ON p.id=v.product_id "
-      + "WHERE v.id=$1 AND v.is_active AND p.is_active AND ($2='F13' OR p.custom_enabled)", [variantId, kind],
+      + "WHERE v.id=$1 AND v.is_active AND p.is_active AND ($2='F13' OR p.custom_enabled) FOR SHARE OF v, p", [variantId, kind],
     );
     if (!row) throw new OrderError(400, "INVALID_CUSTOM_VARIANT", "Chọn biến thể của mẫu đang nhận đặt làm.");
     variant = row;

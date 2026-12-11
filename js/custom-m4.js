@@ -151,9 +151,9 @@ async function openRequest(id) {
     showEvents(detail,events);
 }
 
-async function reloadList() {
+async function reloadList(showEmpty = false) {
     const requests = await api('/custom/requests');
-    list.hidden = false;
+    list.hidden = !showEmpty && !requests.length;
     list.replaceChildren(node('h2','Yêu cầu của tôi'));
     if (!requests.length) list.append(node('p','Chưa có yêu cầu đặt làm.'));
     for (const item of requests) list.append(action(
@@ -161,17 +161,25 @@ async function reloadList() {
 }
 
 async function start() {
-    viewer = await api('/account').catch(error=>{ if (error.status !== 401) throw error; return null; });
+    const [{ acceptsNewRequests }, account] = await Promise.all([
+        api('/custom/config'),
+        api('/account').catch(error=>{ if (error.status !== 401) throw error; return null; }),
+    ]);
+    viewer = account;
+    const webRequest = panel.closest('details');
+    webRequest.hidden = !acceptsNewRequests;
+    if (acceptsNewRequests && (target.has('variant') || location.hash === '#yeu-cau-tren-web')) webRequest.open = true;
     if (!viewer) {
-        panel.append(node('p','Bạn cần đăng nhập để gửi và theo dõi yêu cầu đặt làm.'),
-            node('a','Đăng nhập hoặc đăng ký',{ href:'./account-m4.html?returnTo=custom-m4.html' }));
+        if (!acceptsNewRequests) return;
+        panel.append(node('p','Đăng nhập để gửi yêu cầu trên web, xem báo giá và theo dõi tiến độ.'),
+            node('a','Đăng nhập hoặc đăng ký',{ href:'./account-m4.html?returnTo=custom-m4.html%23yeu-cau-tren-web' }));
         return;
     }
-    const [catalog,zones] = await Promise.all([api('/custom/templates'),api('/shipping-areas?method=sandbox')]);
-    areas = zones;
-    variants = catalog;
-    panel.append(node('h2','Gửi yêu cầu'),requestForm());
-    await reloadList();
+    await reloadList(acceptsNewRequests);
+    if (acceptsNewRequests || !list.hidden || target.has('id')) {
+        [variants,areas] = await Promise.all([api('/custom/templates'),api('/shipping-areas?method=sandbox')]);
+    }
+    if (acceptsNewRequests) panel.append(node('h2','Gửi yêu cầu'),requestForm());
     if (target.has('id')) await openRequest(target.get('id'));
 }
 

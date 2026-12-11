@@ -1,8 +1,18 @@
 import { products } from './products.js';
 import { fetchProductCards } from './product-api.js';
-import { renderProducts } from './product-list.js';
+import { renderMaterials, renderProducts } from './product-list.js';
 import { initProductFilters } from './product-filters.js';
-import { addSingle, updateCartBadge } from './cart.js';
+import { addSingleItems, updateCartBadge } from './cart.js';
+import { groupRetailYarn, isYarn } from './yarn.js';
+import { giftPackagingRetailCategory, isGiftPackaging } from './gift-packaging.js';
+import { renderRecentlyViewed } from './product-shelf.js';
+
+const materialCategories = new Map([
+  ['len-soi', 'Len sợi'],
+  ['phu-lieu', 'Phụ liệu'],
+  ['dung-cu', 'Dụng cụ'],
+  [giftPackagingRetailCategory, 'Gói quà'],
+]);
 
 export function initProductsPage() {
   const list = document.querySelector('[data-products-list]');
@@ -22,7 +32,10 @@ export function initProductsPage() {
   const feedback = document.querySelector('[data-cart-feedback]');
   const status = document.querySelector('[data-products-status]');
   const retry = document.querySelector('[data-retry-products]');
+  const views = document.querySelector('[data-catalog-views]');
+  const groups = document.querySelector('[data-product-groups]');
   let sourceProducts = [];
+  let showMaterials = false;
   const initialQuery = parameters.get('q');
   if (initialQuery !== null) search.value = initialQuery;
   if (siteSearch) siteSearch.value = search.value;
@@ -42,25 +55,41 @@ export function initProductsPage() {
     search.addEventListener('input', () => { siteSearch.value = search.value; });
   }
 
-  document.querySelector('[data-reset-products]')?.addEventListener('click', () => {
-    search.value = '';
-    category.value = '';
-    sort.value = 'default';
-    search.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  function addCategoryButtons(categories) {
+    const buttons = showMaterials
+      ? categories
+      : [['', { label: 'Tất cả', count: sourceProducts.length }], ...categories];
+    for (const [id, { label, count }] of buttons) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.productGroup = id;
+      button.textContent = `${label} (${count})`;
+      button.addEventListener('click', () => {
+        category.value = id;
+        category.dispatchEvent(new Event('change'));
+      });
+      groups.append(button);
+    }
+    groups.setAttribute('aria-label', showMaterials ? 'Nhóm vật tư và dụng cụ' : 'Nhóm thành phẩm');
+    groups.hidden = false;
+    document.querySelector('[data-product-category-field]').hidden = true;
+  }
+
+  function addSelection(items, name) {
+    const result = addSingleItems(items);
+    if (feedback) feedback.textContent = result.ok
+      ? items.length > 1 ? `Đã thêm nguyên liệu của ${name} vào giỏ.` : `Đã thêm ${name} vào giỏ.`
+      : result.message;
+  }
 
   // Bắt sự kiện trên vùng danh sách để nút mới sau khi lọc vẫn hoạt động.
   list.addEventListener('click', (event) => {
     const button = event.target.closest('[data-add-product]');
     if (!button || !list.contains(button) || button.disabled) return;
     const product = sourceProducts.find((item) => item.id === button.dataset.addProduct);
-    if (!product || product.cartAvailable === false || product.stockDemo < 1) return;
-    const result = addSingle(product.id, 1, product.variantId);
-    if (feedback) {
-      feedback.textContent = result.ok
-        ? `Đã thêm ${product.name} vào giỏ.`
-        : result.message;
-    }
+    if (!product || product.cartAvailable === false) return;
+    const variantId = button.dataset.variantId ?? product.variantId;
+    addSelection([{ productId: product.id, variantId, quantity: 1 }], product.name);
   });
 
   function showProducts() {
@@ -68,12 +97,21 @@ export function initProductsPage() {
     if (searchButton) searchButton.disabled = false;
     initProductFilters({
       products: sourceProducts,
-      renderProducts: (filtered, options) => renderProducts(filtered, {
-        ...options,
-        emptyMessage: sourceProducts.length === 0 ? 'Hiện chưa có sản phẩm.' : undefined,
-      }),
+      renderProducts: (filtered, options) => {
+        for (const button of groups?.querySelectorAll('button') ?? []) {
+          button.setAttribute('aria-pressed', String(button.dataset.productGroup === category.value));
+        }
+        const render = showMaterials ? renderMaterials : renderProducts;
+        render(filtered, {
+          ...options,
+          sort: sort.value,
+          onAdd: addSelection,
+          emptyMessage: sourceProducts.length === 0 ? 'Hiện chưa có sản phẩm.' : undefined,
+        });
+      },
       cartReady: true,
       detailReady: true,
+      showAttributes: !showMaterials,
     });
     const anchor = document.getElementById(location.hash.slice(1));
     if (anchor) anchor.scrollIntoView();
@@ -84,7 +122,9 @@ export function initProductsPage() {
     retry.hidden = true;
     list.setAttribute('aria-busy', 'true');
     try {
-      sourceProducts = await fetchProductCards();
+      sourceProducts = (await fetchProductCards()).map(product => isGiftPackaging(product)
+        ? { ...product, category: giftPackagingRetailCategory, saleUnit: `1 ${product.categoryLabel.toLowerCase()}` }
+        : product);
     } catch {
       status.textContent = 'Không tải được danh sách sản phẩm. Vui lòng thử lại.';
       retry.hidden = false;
@@ -92,24 +132,59 @@ export function initProductsPage() {
       return;
     }
 
-    const categories = new Map(sourceProducts.map(product => [product.category, product.categoryLabel]));
+    const materials = sourceProducts.filter(product => materialCategories.has(product.category));
+    if (materials.length > 0) {
+      const finished = sourceProducts.filter(product => !materialCategories.has(product.category));
+      showMaterials = parameters.get('view') === 'materials';
+      sourceProducts = showMaterials ? materials : finished;
+      const finishedLink = views.querySelector('[data-catalog-finished]');
+      const materialsLink = views.querySelector('[data-catalog-materials]');
+      finishedLink.textContent = `Thành phẩm (${finished.length})`;
+      const materialCount = materials.filter(product => !isYarn(product)).length + groupRetailYarn(materials).size;
+      materialsLink.textContent = `Vật tư và dụng cụ (${materialCount})`;
+      (showMaterials ? materialsLink : finishedLink).setAttribute('aria-current', 'page');
+      views.hidden = false;
+      if (showMaterials) {
+        document.getElementById('products-title').textContent = 'Vật tư và dụng cụ đan móc';
+        document.querySelector('[data-catalog-description]').textContent =
+          'Mua lẻ len sợi, phụ liệu, dụng cụ và đồ gói quà của Lenly.';
+        list.setAttribute('role', 'region');
+        list.setAttribute('aria-label', 'Danh sách vật tư và dụng cụ');
+      }
+    }
+
+    const categories = new Map();
+    for (const product of sourceProducts) {
+      const label = materialCategories.get(product.category) ?? product.categoryLabel;
+      const group = categories.get(product.category) ?? { label, count: 0 };
+      group.count += 1;
+      categories.set(product.category, group);
+    }
+    if (showMaterials && categories.has('len-soi')) categories.get('len-soi').count = groupRetailYarn(materials).size;
     category.length = 1; // Giữ lựa chọn “Tất cả danh mục”.
-    for (const [id, label] of categories) {
+    for (const [id, { label }] of categories) {
       const option = document.createElement('option');
       option.value = id;
       option.textContent = label;
       category.append(option);
     }
+    const initialCategory = parameters.get('category') ?? location.hash.slice(1);
+    if (categories.has(initialCategory)) category.value = initialCategory;
+    if (categories.size > 0) addCategoryButtons(categories);
     status.textContent = '';
     showProducts();
+    renderRecentlyViewed(sourceProducts);
   }
 
   if (useStaticCatalog) {
     sourceProducts = products;
+    const initialCategory = parameters.get('category');
+    if (sourceProducts.some(product => product.category === initialCategory)) category.value = initialCategory;
     if (status) status.textContent = 'Bạn đang xem dữ liệu sản phẩm mẫu.';
     const summary = document.querySelector('[data-static-product-summary]');
     if (summary) summary.hidden = false;
     showProducts();
+    renderRecentlyViewed(sourceProducts);
   } else {
     retry.addEventListener('click', loadProducts);
     return loadProducts();

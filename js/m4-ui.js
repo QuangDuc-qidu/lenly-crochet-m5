@@ -1,8 +1,9 @@
-export const root = './api/order-flow';
+const root = new URL('../api/order-flow', import.meta.url).href;
 export const find = selector => document.querySelector(selector);
 const money = new Intl.NumberFormat('vi-VN');
 export const formatMoney = amount => money.format(Number(amount)) + ' đ';
-export const formatTime = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('vi-VN') : '—';
+export const formatTime = (value,timeZone) => value && Number.isFinite(Date.parse(value))
+    ? new Date(value).toLocaleString('vi-VN',{timeZone}) : '—';
 export const statuses = {
     review:'Chờ shop xem xét', needs_info:'Cần bổ sung thông tin', rejected:'Bị từ chối',
     quoted:'Đã gửi báo giá', declined:'Đã từ chối báo giá', accepted:'Đã chấp nhận báo giá',
@@ -86,7 +87,15 @@ export function field(form, label, name, opts = {}) {
 }
 
 export const getFields = form => Object.fromEntries(new FormData(form));
-export const safeAccountRedirect = path => ['custom-m4.html','checkout.html'].some(page => path === page) ? './' + path : null;
+export function safeAccountRedirect(path) {
+    const allowed = ['custom-m4.html', 'custom-m4.html#yeu-cau-tren-web'];
+    if (allowed.includes(path) || /^checkout\.html(?:\?[^#]*)?$/.test(path ?? '')
+        || /^payment-m4\.html\?id=[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(path ?? '')
+        || /^pages\/product-reviews\.html\?id=[A-Z]{2}-[0-9]{3}(&order=LENLY-[A-F0-9]{16})?$/.test(path ?? '')) {
+        return './' + path;
+    }
+    return null;
+}
 
 export function areaChoices(areas) {
     return [['','Chọn vùng giao'],...areas.map(a=>[a.id,[a.province,a.district,a.ward].join(' · ')])];

@@ -9,7 +9,7 @@ function confirmationText(order) {
     "",
     ...order.lines.map(line => `${line.product_name} · ${line.variant_name} × ${line.quantity} · ${money(line.unit_price)} / món`),
     ...order.gift_sets.flatMap(gift => [
-      `Cấu hình gói: ${gift.name} × ${gift.setQuantity} bộ · ${money(gift.unitPrice)}/bộ, gói cơ bản miễn phí.`,
+      `Cấu hình gói: ${gift.name} × ${gift.setQuantity} bộ · ${money(gift.unitPrice)}/bộ${gift.hasPackaging ? '.' : ', gói cơ bản miễn phí.'}`,
       ...gift.items.map(item => `  ${item.productName} × ${item.quantity}/bộ`),
     ]),
     `Tiền hàng: ${money(order.subtotal)}`,

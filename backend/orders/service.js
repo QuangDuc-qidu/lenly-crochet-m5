@@ -1,11 +1,25 @@
 const { createHash, randomBytes } = require("node:crypto");
 const { availabilityJoin, availableStock } = require("./inventory");
-const { OrderError, orderCodePattern, cleanText, emailValue, phoneValue, cartInput, aggregateCartItems, contactDetails } = require("./validation");
-const { resolveGifts, splitOrderItems } = require("./gifts");
+const { OrderError, orderCodePattern, cleanText, emailValue, phoneValue, cartInput, aggregateCartItems, contactDetails,
+  gramsPerYarnUnit, minMeasuredYarnGrams } = require("./validation");
+const { resolveGifts, splitOrderItems, isGiftPackaging } = require("./gifts");
 const { prices, shippingFee: deliveryFee, voucherCode } = require("./pricing");
 
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const yarnRollIdPattern = /-ROLL-(10|20|50|100)$/;
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const orderDatePattern = /^[1-9]\d{3}-\d{2}-\d{2}$/;
+const readyShippingRateJoin = `JOIN shop_shipping_rates rate
+  ON rate.region = CASE WHEN area.zone IN ('inner', 'outer') THEN 'hcm' ELSE 'other' END`;
+
+function orderFilterDate(value) {
+  if (value === undefined || value === "") return null;
+  if (typeof value === "string" && orderDatePattern.test(value)) {
+    const date = new Date(value + "T00:00:00Z");
+    if (Number.isFinite(+date) && date.toISOString().slice(0, 10) === value) return value;
+  }
+  throw new OrderError(400, "INVALID_ORDER_DATE", "Ngày đặt không hợp lệ.");
+}
 
 async function transaction(pool, work) {
   const client = await pool.connect();
@@ -60,37 +74,61 @@ async function orderItems(db, id) {
 async function quote(db, cart) {
   const { areaId, items, gifts } = cart;
   const { rows: [area] } = await db.query(`
-    SELECT id, province, district, ward, zone, fee
-    FROM cod_shipping_areas
-    WHERE id = $1 AND is_active AND ($2 = 'sandbox' OR cod_enabled)
+    SELECT area.id, area.province, area.district, area.ward, area.zone, rate.fee
+    FROM cod_shipping_areas area
+    ${readyShippingRateJoin}
+    WHERE area.id = $1 AND area.is_active AND ($2 = 'sandbox' OR area.cod_enabled)
   `, [areaId, cart.paymentMethod ?? "cod"]);
   if (!area) throw new OrderError(400, "DELIVERY_UNAVAILABLE", "Shop chưa hỗ trợ phương thức đã chọn tại khu vực này.");
 
-  const configurations = await resolveGifts(db, gifts);
   const requested = aggregateCartItems(cart);
   const result = await db.query(`
     SELECT pv.id, p.id AS "productId", p.category_id AS "categoryId", pv.name AS "variantName", p.name AS "productName",
-      pv.price, ${availableStock} AS available, (pv.is_active AND p.is_active) AS active
+      pv.price, ${availableStock} AS available, (pv.is_active AND p.is_active) AS active,
+      EXISTS (SELECT 1 FROM product_variants roll WHERE roll.product_id = p.id
+        AND roll.id ~ $2) AS "hasRetailRolls"
     FROM product_variants pv
     JOIN products p ON p.id = pv.product_id
     ${availabilityJoin}
     WHERE pv.id = ANY($1::text[])
-  `, [requested.map(item => item.variantId)]);
+  `, [requested.map(item => item.variantId), yarnRollIdPattern.source]);
   const variants = new Map(result.rows.map(row => [row.id, row]));
+  const configurations = await resolveGifts(db, gifts, variants);
   const lines = requested.map(item => {
     const variant = variants.get(item.variantId);
+    const singles = items.filter(single => single.variantId === item.variantId);
+    const packs = singles.filter(single => single.packGrams);
+    const yarn = variant?.categoryId === "len-soi" && variant.variantName === "Phần 5 g";
+    const roll = variant?.categoryId === "len-soi" && yarnRollIdPattern.test(item.variantId);
+    if (variant && packs.length && (!yarn || variant.hasRetailRolls)) {
+      throw new OrderError(400, "INVALID_ORDER", "Hãy tải lại giỏ hàng để chọn đúng mã cuộn len.");
+    }
+    if (variant && !yarn && item.quantity > 99) {
+      throw new OrderError(400, "INVALID_ORDER", `Tối đa 99 món cho biến thể ${item.variantId} trong toàn giỏ.`);
+    }
+    if (yarn && item.quantity * gramsPerYarnUnit < minMeasuredYarnGrams) {
+      throw new OrderError(400, "INVALID_ORDER", `${variant.productName} mua tối thiểu ${minMeasuredYarnGrams} g.`);
+    }
     if (!variant?.active || variant.available < item.quantity) {
       const sources = configurations
         .filter(gift => gift.items.some(part => part.variantId === item.variantId))
         .map(gift => gift.name);
-      if (items.some(single => single.variantId === item.variantId)) sources.unshift("hàng lẻ");
-      const name = variant?.productName ?? item.variantId;
+      if (singles.length) sources.unshift("hàng lẻ");
+      const name = roll ? `${variant.productName} · ${variant.variantName}` : variant?.productName ?? item.variantId;
       const reason = variant?.active ? "thiếu hàng" : "đã ngừng bán hoặc không tồn tại";
       const available = variant?.active ? variant.available : 0;
+      const amount = units => yarn ? `${units * gramsPerYarnUnit} g` : roll ? `${units} cuộn` : units;
       throw new OrderError(409, "INSUFFICIENT_STOCK",
-        `${name} (${item.variantId}) ${reason} trong ${[...new Set(sources)].join(", ")}. Toàn giỏ cần ${item.quantity}, hiện bán được ${available}, thiếu ${item.quantity - available}. Hãy chỉnh giỏ và thử lại.`);
+        `${name} (${item.variantId}) ${reason} trong ${[...new Set(sources)].join(", ")}. Toàn giỏ cần ${amount(item.quantity)}, hiện bán được ${amount(available)}, thiếu ${amount(item.quantity - available)}. Hãy chỉnh giỏ và thử lại.`);
     }
-    return { ...item, productName: variant.productName, variantName: variant.variantName, unitPrice: variant.price };
+    let variantName = variant.variantName;
+    if (yarn) {
+      const contents = packs.map(pack => `${pack.quantity * gramsPerYarnUnit / pack.packGrams} gói ${pack.packGrams} g`);
+      const looseUnits = singles.reduce((sum, single) => sum + (single.packGrams ? 0 : single.quantity), 0);
+      if (packs.length && looseUnits) contents.push(`${looseUnits * gramsPerYarnUnit} g cân lẻ`);
+      variantName = ["Phần 5 g", ...contents].join(" · ");
+    }
+    return { ...item, productName: variant.productName, variantName, unitPrice: variant.price };
   });
   const discounts = await prices(db, lines.map(line => ({
     ...line,
@@ -108,7 +146,8 @@ async function quote(db, cart) {
       ...priced.get(item.variantId), ...item, productId: variants.get(item.variantId).productId,
     }));
     const unitPrice = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
-    return { ...gift, items, unitPrice, total: unitPrice * gift.setQuantity };
+    const hasPackaging = items.some(item => isGiftPackaging(variants.get(item.variantId).categoryId));
+    return { ...gift, items, unitPrice, total: unitPrice * gift.setQuantity, ...(hasPackaging ? { hasPackaging } : {}) };
   });
   const summary = {
     area, items: lines, ...discounts, netSubtotal, shippingFee, total: netSubtotal + shippingFee,
@@ -119,12 +158,17 @@ async function quote(db, cart) {
 
 function createOrdersService(pool) {
   return {
-    async shippingAreas(online = false) {
+    async shippingAreas(online = false, byProvince = false) {
       const result = await pool.query(`
-        SELECT id, province, district, ward, cod_enabled AS "codEnabled"
-        FROM cod_shipping_areas WHERE is_active AND ($1 OR cod_enabled) ORDER BY province, district, ward
-      `, [online]);
-      return result.rows;
+        SELECT area.id, area.province, area.district, area.ward, area.zone, rate.fee, area.cod_enabled AS "codEnabled"
+        FROM cod_shipping_areas area
+        ${readyShippingRateJoin}
+        WHERE area.is_active AND ($1 OR area.cod_enabled) AND ((area.id ~ '^province-[0-9]{2}$') = $2)
+        ORDER BY area.province, area.district, area.ward
+      `, [online, byProvince]);
+      return result.rows.map(({ zone, fee, ...area }) => ({
+        ...area, ...(byProvince ? { baseFee: deliveryFee({ zone, fee }, 0) } : {}),
+      }));
     },
 
     quote(body) {
@@ -133,7 +177,7 @@ function createOrdersService(pool) {
 
     async create(body, account = null) {
       const input = cartInput(body);
-      const contact = contactDetails(body);
+      const contact = contactDetails(account ? { ...body, email: account.email } : body);
       if (typeof body?.requestKey !== "string" || !uuidPattern.test(body.requestKey)
         || typeof body.quoteVersion !== "string" || !/^[0-9a-f]{64}$/.test(body.quoteVersion)) {
         throw new OrderError(400, "INVALID_CHECKOUT", "Vui lòng xem lại đơn trước khi đặt.");
@@ -236,14 +280,30 @@ function createOrdersService(pool) {
       });
     },
 
-    async list() {
+    async list(filters = {}) {
+      const from = orderFilterDate(filters.from);
+      const to = orderFilterDate(filters.to);
+      if (from && to && from > to) {
+        throw new OrderError(400, "INVALID_ORDER_DATE", "Từ ngày phải trước hoặc trùng Đến ngày.");
+      }
+      const status = cleanText(filters.status);
+      const code = cleanText(filters.q).toUpperCase();
       const result = await pool.query(`
-        SELECT code, recipient, subtotal + shipping_fee - product_discount - voucher_discount + redelivery_fee AS total,
-          created_at AS "createdAt", confirmed_at AS "confirmedAt",
-          CASE WHEN status = 'pending' AND expires_at <= now() THEN 'expired' ELSE status END AS status,
-          (status = 'pending' AND expires_at > now() AND created_at <= now() - interval '24 hours') AS "needsReminder"
-        FROM cod_orders ORDER BY created_at DESC, id DESC LIMIT 100
-      `);
+        SELECT code, recipient, total, "createdAt", "confirmedAt", status, "needsReminder"
+        FROM (
+          SELECT id, code, recipient,
+            subtotal + shipping_fee - product_discount - voucher_discount + redelivery_fee AS total,
+            created_at AS "createdAt", confirmed_at AS "confirmedAt",
+            CASE WHEN status = 'pending' AND expires_at <= now() THEN 'expired' ELSE status END AS status,
+            (status = 'pending' AND expires_at > now() AND created_at <= now() - interval '24 hours') AS "needsReminder"
+          FROM cod_orders
+          WHERE ($1::date IS NULL OR created_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
+            AND ($2::date IS NULL OR created_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
+            AND ($3 = '' OR position($3 IN code) > 0)
+        ) orders
+        WHERE ($4 = '' OR status = $4)
+        ORDER BY "createdAt" DESC, id DESC LIMIT 100
+      `, [from, to, code, status]);
       return result.rows;
     },
 

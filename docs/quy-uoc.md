@@ -15,6 +15,11 @@
 - Danh mục trên `products.html` dùng các id `moc-khoa`, `thu-len`, `hoa-len`, `phu-kien`; thông tin nhanh dùng `chi-tiet-[ma-san-pham-viet-thuong]`.
 - Trang chi tiết mẫu là TL-001 — Thú len thỏ, ảnh `product-3.webp`; liên hệ đặt làm trên `about.html` dùng id `lien-he-chi-tiet`.
 
+Ở bản Lenly có giỏ hàng và tài khoản, các trang khách mua hàng dùng cùng mẫu
+header và footer ở trên. Khi áp dụng mẫu, chỉnh đường dẫn theo thư mục và
+đánh dấu liên kết của trang hiện tại. Trang Sản phẩm dùng ô tìm ngay trong
+bộ lọc. Khu vực quản trị dùng điều hướng dành cho quản trị viên.
+
 - ID danh mục đặt ở thẻ sản phẩm đầu tiên của từng nhóm: KC-001, TL-001, HL-001, PK-001.
 - CSS danh sách được giới hạn trong `.products-page`; CSS giới thiệu nằm trong `.about-page`. Dùng CSS `:hover`, không dùng thuộc tính sự kiện JavaScript trong Buổi 2.
 
@@ -188,6 +193,6 @@ Theo yêu cầu đã xác nhận của Đức, phần giao diện chọn quà ch
 
 Dữ liệu mới lưu qua `loadGiftWorkspace()` / `saveGiftWorkspace()` tại `lenly.giftWorkspace.v1`, gồm `{version:1, drafts:[...], legacyDraftFingerprint:null}`. Mỗi draft có các trường bản soạn cũ và thêm `draftId`, `copyOfDraftId`. `createWorkspaceDraft()` tạo ID và bản sao sâu; `duplicateWorkspaceDraft()` tạo bản sao sâu một bộ. API giỏ và quy tắc tính giá/kiểm tra số lượng không đổi.
 
-`cart-page.js` gọi `appendGiftWorkspaceDraft()` để bổ sung bản sao từ giỏ, giữ các khung đã soạn. Khóa `lenly.giftDraft.v1` và API cũ vẫn được giữ tương thích; `gift-builder.js` chuyển bản soạn cũ một lần khi mở trang, không tự xóa giỏ. Mỗi nút thêm giỏ tại mục 4 chỉ thêm khung được chọn. Sau khi thêm, khung vẫn được giữ để tiếp tục chỉnh; việc chỉnh đó không sửa giỏ đã xác nhận. Quy định cũ chỉ xóa bản soạn sau thêm không còn áp dụng cho workspace mới.
+`cart-page.js` gọi `appendGiftWorkspaceDraft()` để bổ sung bản sao từ giỏ, giữ các khung đã soạn. Khóa `lenly.giftDraft.v1` và API cũ vẫn tương thích. `gift-builder.js` chuyển bản soạn cũ một lần khi mở trang. Trên bản hiện tại, mỗi khung ở bước 3 có nút thêm riêng và hiển thị thành tiền theo số bộ. Sau khi thêm, khung vẫn có thể chỉnh tiếp. Giỏ giữ cấu hình được chọn tại thời điểm thêm.
 
 Xem [hướng dẫn và kết quả kiểm tra](chon-nhieu-bo-qua.md). Các mô tả một bản soạn ở trên là hợp đồng giai đoạn trước; API cũ vẫn hoạt động, giao diện hiện hành dùng nhiều bản soạn.

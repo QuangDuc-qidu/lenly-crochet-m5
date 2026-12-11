@@ -1049,3 +1049,418 @@ Các nội dung cần kiểm thử sau khi tích hợp:
 - Tự kiểm thử: PostgreSQL 18 riêng, bộ HTTP M3–M4 và Chrome máy tính/điện thoại.
   Có ca thanh toán giả lập và đối chiếu hợp đồng IPN bằng cấu hình thử cục bộ.
 - Nhóm ghi kết quả phản biện, sửa và quyết định ghép tại M5.0 sau khi tự thử.
+
+## 09/12/2026 — Chuyển quản trị viên sang trang Quản lý Lenly sau đăng nhập
+
+- Người yêu cầu: Nguyễn Quang Đức. Công cụ: Codex.
+- Yêu cầu: dùng chung trang Tài khoản để đăng nhập, chuyển Admin sang trang
+  Quản lý Lenly và đưa khách về trang tài khoản hoặc bước đang làm.
+- Thay đổi: dùng vai trò do máy chủ trả về sau đăng nhập để chọn trang đích.
+- Kiểm tra: Chrome và PostgreSQL cục bộ với tài khoản mẫu. Admin mở được bảng
+  điều khiển. Khách xem được hồ sơ, quay lại bước thanh toán khi có yêu cầu,
+  và bị từ chối truy cập dữ liệu quản trị. Bộ kiểm thử Node đạt 43/43.
+- Xác nhận của nhóm và quyết định ghép: chờ rà soát.
+
+## 10/12/2026 — Thử hai cách mua cho mẫu Thú len thỏ
+
+- Người yêu cầu: Nguyễn Quang Đức. Công cụ: Codex.
+- Yêu cầu: thử mua thành phẩm hoặc mua nguyên liệu cho TL-001 trên máy,
+  cho khách bỏ chọn dụng cụ đã có và thêm các món còn chọn vào giỏ.
+- Thay đổi: thêm dữ liệu vật tư mẫu, cách chọn vật tư trên trang chi tiết và
+  thao tác thêm cả nhóm món vào giỏ sau khi kiểm tra tồn.
+- Kiểm tra: 43 ca Node đạt. Chrome kiểm tra giỏ thành phẩm, bỏ chọn dụng cụ,
+  giỏ chung và máy chủ tính giá. Kiểm tra thêm lựa chọn rỗng trên màn hình
+  390 px và một món thiếu tồn khi thêm theo nhóm.
+- Xác nhận của nhóm và quyết định ghép: chờ xem thử trên bản local.
+
+## 10/12/2026 — Hai cách mua cho danh mục 15 mẫu Lenly
+
+- Người yêu cầu: Nguyễn Quang Đức. Công cụ: Codex.
+- Yêu cầu: đưa danh sách 15 mẫu và bảng vật tư, giá, tồn đã duyệt lên máy,
+  cho phép chọn mua thành phẩm hoặc mua vật tư và bỏ chọn dụng cụ đã có.
+- Thay đổi: dùng chung một kho cho 21 mã vật tư, tạo định lượng theo từng mẫu,
+  hiển thị giá và tồn, và dùng chung giỏ hàng với thành phẩm.
+- Bản xem thử dùng dữ liệu cục bộ. Bảy mẫu mới dùng hình mặc định của Lenly.
+- Kiểm tra: 43 ca Node đạt. Chrome đối chiếu giá và tồn của 36 mã, thêm
+  thành phẩm và vật tư của cả 15 mẫu, đổi màu, bỏ dụng cụ, gộp cùng mã len,
+  kiểm tra giá từ máy chủ và giao diện ở chiều rộng 390 px.
+
+## 10/12/2026 — Ảnh và danh mục 15 thành phẩm Lenly
+
+- Nguyễn Quang Đức yêu cầu tạo ảnh cho 7 mẫu mới theo bộ ảnh Lenly hiện có,
+  hoàn thiện danh mục sản phẩm trên máy và để vật tư ở dạng bảng.
+- Dùng công cụ ImageGen tích hợp. Bảy ảnh vuông WebP lưu trong `images/`
+  theo mẫu tên `product-<mã>.webp`. Ảnh dùng nền kem, ánh sáng mềm
+  và giữ đúng màu len đã duyệt. Bản xem thử tiếp tục dùng giá và tồn mẫu.
+- Danh mục có bốn nhóm, tìm theo tên hoặc mã, lọc màu, chất liệu, kích thước
+  và giá. Trang chi tiết có gợi ý cùng nhóm và giữ hai cách mua.
+- Kiểm tra bằng Chrome trên bản local và bộ kiểm thử Node. Đã đối chiếu
+  7 ảnh, 36 mã có giá và tồn, nhóm sản phẩm và bảng 21 mã vật tư.
+
+<details>
+<summary>Câu lệnh tạo ảnh</summary>
+
+**Phần chung**
+
+Edit the reference into a matching product catalog photograph in the same Lenly photoshoot. Treat the existing photo only as the source of the warm ivory seamless studio background, compact composition, restrained palette, believable fine Milk Cotton crochet stitches and soft daylight with gentle contact shadows. Create one square 1:1 commercial product image. Use quiet matte off-white/beige around the whole subject, centered with a clear safe margin on all sides, natural color and visible real yarn fibers. Keep the object entirely in frame and large enough for a shop thumbnail. Single item only, no decor, no hands, no text or logo, no watermark, no borders.
+
+**KC-003** · Ảnh tham chiếu `images/product-1.webp`
+
+One handmade crochet strawberry charm keychain. One plump slightly tapered strawberry in soft strawberry-red Milk Cotton yarn, a small crocheted leaf cap in muted leaf green, tiny ivory embroidered seed dashes. A single short silver link chain connects visibly to the sewn top loop and lies naturally next to the fruit, ending in a simple round silver split ring. For the keychain reference replace the bear completely.
+
+**KC-004** · Ảnh tham chiếu `images/product-1.webp`
+
+One handmade crochet frog keychain. A compact round sage/leaf-green Milk Cotton frog with two small round frog eye bumps, dark thread embroidered eyes and smile, pale cream crocheted belly patch. A single short silver chain physically attached through a top yarn loop ends in a silver round split ring beside the frog. Replace the bear completely. No pink cheeks or accessories.
+
+**TL-003** · Ảnh tham chiếu `images/product-3.webp`
+
+One small soft pastel-yellow crochet duck plush, round duck body, round head, short attached yellow wings, modest warm apricot-orange crocheted bill and two little orange feet, two tiny embroidered black eyes. A slightly turned view helps show its duck silhouette. Replace the rabbit completely. No rabbit ears, bow, or keyring.
+
+**TL-004** · Ảnh tham chiếu `images/product-3.webp`
+
+One mini crocheted octopus plush in muted pale lavender Milk Cotton, rounded head with a tiny black embroidered face, a small cream underside, eight short softly curled crochet arms spread around the base. Grounded upright pose. Replace the rabbit completely. No parts of a rabbit, clothing, props, or metal.
+
+**HL-003** · Ảnh tham chiếu `images/product-5.webp`
+
+One individual handmade crochet sunflower stem, no vase and no bouquet. A circular warm light-brown stitched center, rich turmeric-gold crochet petals, olive-green yarn-wrapped straight stem and one or two small crocheted green leaves. Lay it diagonally, bloom toward the upper right, show all of the green stem down to the tip. Replace the pink tulip completely.
+
+**HL-004** · Ảnh tham chiếu `images/product-5.webp`
+
+One individual handmade crochet lavender sprig, no vase and no bouquet. A single slender straight olive-green yarn-wrapped stem, tight little lavender-purple crocheted loops and florets along the top tapering to a rounded tip, at most two narrow green crochet leaves. Lay it diagonally and include the whole stem tip. Replace the pink tulip completely.
+
+**PK-003** · Ảnh tham chiếu `images/product-7.webp`
+
+One palm-size, handmade crochet drawstring pouch for earbuds. Densely crocheted warm creamy Milk Cotton body with rounded base, slightly gathered rim, lavender crocheted drawcord threaded through the top and tied gently in front, with short visible tails. One thin pastel-lavender accent row near the rim. Place the complete little pouch at a slight three-quarter angle on the studio surface, no hands or contents. Replace all three scrunchies completely.
+
+</details>
+
+## 10/12/2026 — Menu Sản phẩm xổ xuống
+
+- Nguyễn Quang Đức yêu cầu bấm trực tiếp vào từng nhóm sản phẩm và
+  bảng vật tư từ thanh điều hướng trên bản local.
+- Dùng Codex để thêm menu dùng chung trong `js/product-menu.js`, nối
+  với bộ lọc danh mục và bảng vật tư hiện có.
+- Kiểm tra bằng Chrome 5 đích điều hướng, thao tác bàn phím và chạm
+  trên màn hình 320 px. Bộ kiểm thử Node đạt 43/43.
+
+## 10/12/2026 — Bán lẻ len theo cuộn
+
+- Nguyễn Quang Đức yêu cầu đối chiếu loại len của các thành phẩm và cho
+  khách mua theo cuộn, xem tồn của đúng biến thể đã chọn.
+- Codex đối chiếu 15 thành phẩm và công thức, chỉ có Milk Cotton. Mỗi màu
+  có ba mã cuộn 20 g, 50 g và 100 g với tồn mẫu riêng. Mã len cân vẫn dùng
+  cho công thức mua theo mẫu. Giỏ cũ tự quy đổi gói thành số cuộn.
+- Kiểm thử Chrome trên bản local với 30 mã cuộn, gồm một cỡ hết hàng.
+  Đơn COD, tra cứu và hủy kiểm tra đúng tồn từng mã. Đã thử lại công thức
+  của cả 15 mẫu. Bộ kiểm thử Node đạt 43/43.
+
+## 10/12/2026 — Menu Sản phẩm hai cấp
+
+- Nguyễn Quang Đức yêu cầu rê chuột vào Sản phẩm để mở danh mục và bấm
+  chữ Sản phẩm để vào danh sách. Các nhóm thành phẩm nằm trong menu con.
+- Codex cập nhật menu dùng chung trong `js/product-menu.js` và `css/style.css`.
+  Trên màn hình hẹp, menu con mở ngay dưới Thành phẩm móc len.
+- Kiểm tra trên Chrome bằng chuột, bàn phím và thao tác chạm ở 320 px.
+  Bốn nhóm thành phẩm, Vật tư và dụng cụ và đường dẫn danh sách đều mở
+  đúng đích. Bộ kiểm thử Node đạt 43/43.
+
+## 10/12/2026 — Gói len bán lẻ và tồn kho dùng chung
+
+- Nguyễn Quang Đức yêu cầu chọn màu và gói 20 g, 50 g, 100 g trên thẻ vật tư.
+  Mua theo mẫu vẫn lấy đúng số gram, hai cách mua dùng chung tồn từng màu.
+- Dùng Codex để làm thẻ vật tư, giữ quy cách gói trong giỏ và đơn,
+  và gộp nhu cầu của cùng màu vào kiểm tra tồn hiện có. Giá mẫu tính từ
+  đơn giá 2.000đ/5 g đã nạp. Dữ liệu kho tiếp tục dùng bước 5 g.
+- Chrome kiểm tra chọn gói và mua theo mẫu, đặt COD giữ 110 g kem và
+  hủy trả lại tồn, chặn thiếu tồn và kiểm tra thẻ vật tư trên màn hình 390 px.
+
+## 10/12/2026 — Ba nhóm vật tư mua lẻ
+
+- Nguyễn Quang Đức yêu cầu chia trang vật tư thành Len sợi, Phụ liệu
+  và Dụng cụ, dùng cùng kiểu nút lọc của trang thành phẩm.
+- Dùng Codex để nối ba nút với bảng giá, tồn và chức năng thêm từng mã vào giỏ.
+- Kiểm tra Chrome trên local với 10 mã len, 8 phụ liệu và 3 dụng cụ.
+  Thêm một món mỗi nhóm vào giỏ, kiểm tra tổng 22.000đ và thử trên màn hình 390 px.
+  Bộ kiểm thử Node đạt 43/43.
+
+## 10/12/2026 — Nhắn Zalo để hỏi đặt móc len
+
+- Nguyễn Quang Đức yêu cầu đặt lối liên hệ nhanh ở góc web để khách có
+  thể trao đổi trước khi điền yêu cầu đặt làm.
+- Codex dùng số liên hệ của Lenly để tạo nút Zalo. Trang Đặt làm đưa liên
+  hệ lên trước và giữ mục Gửi yêu cầu trên web có thể mở khi cần.
+- Kiểm tra ở 1280 px và 390 px, gồm liên kết Zalo, số gọi, mở biểu mẫu
+  và vào biểu mẫu từ mẫu thành phẩm. Bộ kiểm thử Node đạt 43/43.
+
+## 10/12/2026 — Nhóm thành phẩm và vật tư trong menu Sản phẩm
+
+- Nguyễn Quang Đức yêu cầu gom bốn nhóm sản phẩm dưới tiêu đề Thành phẩm móc len,
+  giữ từng liên kết bấm trực tiếp và đặt Vật tư và dụng cụ riêng trong menu.
+- Dùng Codex cập nhật menu dùng chung và kiểu trình bày của hai phần.
+- Kiểm tra các đích điều hướng bằng Chrome, thử chuột, bàn phím và chạm
+  trên màn hình 320 px. Bộ kiểm thử Node đạt 43/43.
+
+## 10/12/2026 — Menu con Vật tư và dụng cụ
+
+- Nguyễn Quang Đức yêu cầu đưa Len sợi, Phụ liệu và Dụng cụ vào dưới
+  Vật tư và dụng cụ trong menu Sản phẩm.
+- Codex dùng chung cách mở menu con của Thành phẩm móc len. Bấm tên
+  Vật tư và dụng cụ để xem toàn bộ, bấm từng nhóm để mở đúng bộ lọc.
+- Kiểm tra cả ba đường dẫn, chuyển qua lại giữa hai menu con, dùng Tab,
+  Escape và thao tác chạm. Bộ kiểm thử Node đạt 43/43.
+
+## 10/12/2026 — Hai cách mua trên thẻ thành phẩm
+
+- Nguyễn Quang Đức yêu cầu mở trang chi tiết khi bấm vào khung thẻ và
+  hiển thị Mua sản phẩm, Mua nguyên liệu ngay ở danh sách.
+- Codex dùng liên kết phủ thẻ, giữ hai nút mua riêng và mở đúng biểu mẫu
+  trên trang chi tiết. Nút nguyên liệu hiện cho mẫu có đủ dữ liệu công thức.
+- Kiểm tra cả 15 thẻ, bấm ảnh và giá, dùng Enter và chạm trên Chrome.
+  Thử thêm thành phẩm và vật tư của KC-002 vào giỏ sau khi bỏ dụng cụ.
+  Bộ kiểm thử Node đạt 43/43.
+
+## 10/12/2026 — Mức mua len tối thiểu 10 g
+
+- Nguyễn Quang Đức yêu cầu bán tối thiểu 10 g mỗi màu và thêm cuộn 10 g.
+- Codex giữ định lượng công thức, hiển thị lượng mua tối thiểu cho mẫu
+  cần ít hơn 10 g và kiểm tra ở giỏ, checkout và máy chủ. Cuộn 10 g có
+  giá 4.000đ theo đơn giá mẫu và mã tồn riêng cho mỗi màu.
+- Kiểm tra cả 15 mẫu, bốn cỡ cuộn trên 10 màu, sửa giỏ cũ từ 5 g lên
+  10 g và thử đặt COD rồi hủy để xác nhận hoàn tồn đúng mã. Bộ kiểm thử
+  Node đạt 43/43.
+
+## 10/12/2026 — Chọn hộp, nơ và thiệp theo từng bộ quà
+
+- Nguyễn Quang Đức yêu cầu thêm mục Gói quà vào phần tùy chỉnh bộ,
+  tính hộp, nơ và thiệp vào ngân sách và giữ chúng khi thêm vào giỏ.
+- Codex thêm sáu lựa chọn mẫu vào catalog local. Gói quà dùng cùng quy
+  trình tính giá, kiểm tra tồn và lưu cấu hình của bộ quà hiện có.
+- Kiểm thử trên Chrome ở 390 px. Bộ 80.000đ thêm gói 25.000đ, báo vượt
+  5.000đ. Kiểm tra tải lại, nhân bản, hai cấu hình riêng trong giỏ, COD,
+  tra cứu và hoàn tồn. Bộ kiểm thử Node đạt 43/43.
+
+## 10/12/2026 — Mua lẻ đồ gói quà
+
+- Nguyễn Quang Đức yêu cầu mở nhóm Gói quà dưới Vật tư và dụng cụ để bán
+  lẻ sáu mẫu hộp, nơ và thiệp, dùng chung catalog với Chọn quà.
+- Codex dùng lại mã biến thể và luồng giỏ hàng mua lẻ. Máy chủ cộng số món
+  lẻ và thành phần bộ quà trước khi kiểm tra và giữ tồn.
+- Kiểm tra menu, giá ở hai luồng, đơn COD hỗn hợp, tra cứu và hoàn tồn.
+  Đơn thử dùng hai hộp kraft qua hai luồng và giữ đúng hai hộp trong cùng kho.
+  Bộ kiểm thử Node đạt 43/43.
+
+
+## 10/12/2026 — Liên kết mạng xã hội và Zalo
+
+- Đức cung cấp ba liên kết mạng xã hội và số Zalo. Codex gắn liên kết vào
+  chân trang, đồng thời cập nhật nút Zalo nổi và nút Zalo ở trang Đặt làm.
+- Kiểm tra đích liên kết và thao tác mở thẻ mới bằng Chrome. Bộ kiểm thử
+  Node đạt 43/43.
+
+
+## 10/12/2026 — Biểu tượng Zalo nổi
+
+- Đức yêu cầu đổi nút văn bản ở góc phải thành biểu tượng Zalo. Codex chỉnh
+  giao diện nút nổi và giữ đích liên hệ cùng tên hỗ trợ trình đọc màn hình.
+- Chrome kiểm tra vị trí và liên kết trên hai cỡ màn hình. Node đạt 43/43.
+
+## 10/12/2026 — Đánh giá, mua kèm và sản phẩm đã xem
+
+- Đức yêu cầu bổ sung đánh giá, gợi ý mua kèm và lịch sử xem. Codex lưu
+  đánh giá đã xác minh trong PostgreSQL, dùng danh mục gói quà hiện có
+  cho gợi ý và lưu mã sản phẩm đã xem trong trình duyệt.
+- Chrome và PostgreSQL local đã kiểm tra đánh giá của khách vãng lai
+  và khách có tài khoản, điều kiện đã giao, chống đánh giá lặp, báo giá
+  và đặt COD có món mua kèm, cùng thứ tự lịch sử xem. Node đạt 43/43.
+
+## 10/12/2026 — Trang đánh giá riêng và Tài khoản
+
+- Đức góp ý tách đánh giá khỏi chi tiết sản phẩm, dùng cùng header mua
+  hàng cho Đặt làm và mở trang tài khoản có menu riêng từ biểu tượng người.
+- Codex nối lịch sử với đánh giá theo từng đơn đã giao, giữ tra cứu bằng
+  mã cho khách vãng lai và thêm đổi mật khẩu trong trang tài khoản.
+- Kiểm tra Chrome và PostgreSQL local với hai đơn chứa cùng một sản phẩm,
+  quyền xem và đánh giá, header Đặt làm, sổ địa chỉ và đăng nhập lại sau
+  khi đổi mật khẩu. Node đạt 43/43.
+
+## 10/12/2026 — Địa chỉ nhận hàng và trang đăng ký, đăng nhập
+
+- Đức yêu cầu thống nhất các trường địa chỉ, cho chọn địa chỉ đã lưu tại
+  checkout và tính phí giao theo tỉnh/thành. Danh sách dùng mã hành chính
+  cấp tỉnh. Phí tiêu chuẩn thử là 20.000đ tại TP. Hồ Chí Minh và 40.000đ
+  ở tỉnh/thành khác, với ngưỡng miễn phí tính trên tiền hàng sau giảm.
+- Codex tách trang đăng ký, chỉnh form đăng nhập, bổ sung số điện thoại
+  tùy chọn, xác nhận mật khẩu và ghi nhớ đăng nhập.
+- Thử trên Chrome và PostgreSQL local với địa chỉ có sẵn, địa chỉ cũ,
+  địa chỉ nhập mới, hai mức phí, miễn phí giao, đặt COD, đăng ký,
+  đăng nhập bằng email và số điện thoại. Node đạt 43/43.
+
+## 10/12/2026 — Mua ngay, tính giá tự động và lịch sử đơn
+
+- Đức yêu cầu hiển thị riêng giá thành phẩm, giá nguyên liệu và hai thao
+  tác mua; tinh gọn checkout, giữ email đăng ký và thêm cột Đánh giá.
+- Codex tách lựa chọn mua ngay khỏi giỏ, dùng giá do máy chủ xác nhận khi
+  đổi giỏ, tỉnh/thành hoặc voucher, và mở đơn đã đặt từ Tài khoản.
+- Kiểm tra Chrome và PostgreSQL local với COD, đổi địa chỉ/số lượng,
+  phản hồi báo giá đến sai thứ tự, voucher lỗi, nguyên liệu theo mẫu,
+  email tài khoản và quyền đánh giá sau khi giao. Node đạt 43/43.
+
+## 10/12/2026 — Menu danh mục, sắp xếp và giá khuyến mãi
+
+- Đức yêu cầu mở danh sách từ tên hai nhóm, bỏ Lọc thêm và link tra cứu
+  khỏi form đăng nhập. Đối chiếu đề bài trang 5–7 trước khi sửa giá.
+- Codex cộng 50.000đ vào giá niêm yết của bốn mẫu cao nhất trên danh mục
+  thử, áp giảm 10% và cho kết hợp một voucher hợp lệ theo DA02.4.
+- Chrome và PostgreSQL local đã kiểm tra menu, thứ tự giá và tên, giá
+  gạch trên trang chủ/danh sách, giá giỏ và một đơn COD có cả hai ưu đãi.
+  Node đạt 43/43.
+
+## 11/12/2026 — Bộ lọc thành phẩm
+
+- Đức yêu cầu 5 bộ lọc hiển thị trực tiếp trên danh sách thành phẩm và giữ
+  điều khiển sắp xếp riêng.
+- Codex nối khoảng giá theo giá bán sau ưu đãi, màu theo dữ liệu biến thể
+  và bổ sung nhãn dịp tặng, độ khó gợi ý cho 15 mẫu Lenly.
+- Đã thử trên trình duyệt local khi kết hợp đủ 5 bộ lọc, sắp xếp, đổi danh
+  mục, kết quả rỗng và xóa bộ lọc. Kiểm thử Node đạt 43/43.
+
+## 11/12/2026 — Danh mục, thống kê đơn và phương thức thanh toán
+
+- Đức yêu cầu xóa danh mục, đếm đơn theo trạng thái trong Admin và hiển thị
+  đúng phương thức VNPay Sandbox ở checkout.
+- Codex dùng ràng buộc PostgreSQL để giữ danh mục còn được tham chiếu,
+  ghi vết khi xóa và đếm riêng đơn mua sẵn với đơn đặt làm. Checkout hiển
+  thị nhãn theo chế độ thanh toán do máy chủ trả về.
+- Trên dữ liệu thử local, đã xóa danh mục trống, kiểm tra chặn xóa khi có
+  sản phẩm hoặc voucher, thanh toán mô phỏng một đơn và thấy số liệu Admin
+  cập nhật. Kiểm thử hợp đồng IPN VNPay dùng mã Merchant và khóa thử riêng.
+
+## 11/12/2026 — Đăng nhập trước khi vào checkout
+
+- Đức yêu cầu khách đăng nhập trước khi vào trang thanh toán từ giỏ hàng
+  hoặc Mua ngay.
+- Codex kiểm tra phiên ở máy chủ cho trang checkout, tính tổng và tạo đơn.
+  Luồng đăng nhập, đăng ký giữ lại đường dẫn cùng lựa chọn mua.
+- Đã thử hai lối vào bằng Chrome local, gồm phiên hết hạn và giỏ được giữ
+  sau khi đăng ký. Kiểm thử Node đạt 43/43 và các bộ hồi quy COD, M4 đạt.
+
+## 11/12/2026 — Header, footer và đăng nhập quản trị local
+
+- Đức yêu cầu đồng bộ giao diện cửa hàng và tạo tên đăng nhập quản trị trên
+  bản local. Codex cập nhật hai mẫu giao diện và áp dụng cho các trang khách.
+- Tài khoản quản trị local dùng cùng phiên đăng nhập với trang Tài khoản.
+  Mật khẩu được băm trong PostgreSQL. Đăng ký khách loại trừ địa chỉ dành
+  cho tài khoản quản trị.
+- Đã kiểm tra 22 URL khách, checkout ở chiều rộng 390 px và đăng nhập
+  quản trị qua trang Tài khoản. Luồng đánh giá đã được thử với một đơn mẫu
+  từ trước khi giao đến sau khi giao.
+
+## 11/12/2026 — Thiết kế lại Quản lý Lenly
+
+- Đức yêu cầu header quản trị riêng, các thao tác dễ tìm và chuyển yêu cầu
+  đặt làm mới sang Zalo. Codex chia menu theo nhóm, thiết kế lại bảng tổng
+  quan và nối thống kê theo trạng thái với bộ lọc đơn hàng.
+- Bản mặc định chỉ nhận yêu cầu đặt làm mới qua Zalo. Giữ lịch sử và quyền
+  truy cập hồ sơ cũ. Bảng tổng quan dùng số liệu đơn mua qua website.
+- Đã kiểm tra Chrome ở 1228 px và 390 px, lọc và mở đơn, vào danh mục, đăng
+  xuất và kiểm tra nút Zalo. Kiểm thử Node đạt 43/43, kiểm thử tích hợp M4
+  đạt trên cơ sở dữ liệu thử riêng.
+
+## Phí giao và giao diện danh sách quản trị
+
+- Đức yêu cầu hai mức phí giao tách TP. Hồ Chí Minh và các tỉnh/thành khác,
+  chữ lớn hơn cho tiêu đề nhóm menu, ngày đặt trên danh sách đơn và thẻ
+  sản phẩm có ảnh. Codex đối chiếu mục Shipping ở trang 6 của đề.
+- Codex thiết kế biểu mẫu hai mức phí và dùng cùng cấu hình khi lập báo giá
+  ở checkout. Địa chỉ nhận hàng vẫn lưu theo thông tin khách nhập.
+- Kiểm thử trên Chrome ở 1228 px và 390 px. Kiểm thử Node, COD và M4 đạt,
+  gồm cập nhật hai mức phí, miễn phí giao và kiểm tra mức phí đơn cũ.
+
+## 11/12/2026 — Lọc đơn theo ngày đặt
+
+- Đức yêu cầu chọn khoảng ngày trong mục Đơn hàng. Codex thêm hai ô ngày
+  và áp dụng bộ lọc trước giới hạn danh sách, cùng mã đơn và trạng thái.
+- Đã kiểm tra ngày cuối và ranh giới nửa đêm theo giờ Việt Nam, lọc một mốc
+  ngày, khoảng sai và xóa bộ lọc. Kiểm thử Node và tích hợp M4 đạt.
+  Đã kiểm tra giao diện ở 390 px, 920 px và 1228 px.
+
+## 11/12/2026 — Lối quay lại Quản lý Lenly
+
+- Đức hỏi đường trở về trang quản lý khi Admin đang xem Chọn quà.
+  Codex thêm liên kết dành cho Admin ở header cửa hàng và menu Tài khoản.
+- Đã kiểm tra giao diện theo ba trạng thái khách chưa đăng nhập, khách
+  đã đăng nhập và Admin. Máy chủ tiếp tục kiểm tra quyền trên API quản trị.
+
+## 11/12/2026 — Hiện lý do khách hủy theo trạng thái đã chọn
+
+- Đức yêu cầu ô “Do khách yêu cầu hủy” chỉ hiện khi chọn “Đã hủy”.
+  Codex ẩn và bỏ dấu tích khi đổi sang trạng thái khác.
+- Đã thử chuyển qua lại và kiểm tra dữ liệu biểu mẫu trên Chrome, với
+  yêu cầu lưu được chặn trong trình kiểm thử để giữ nguyên đơn local.
+
+## 11/12/2026 — Xác nhận thu tiền khi giao COD
+
+- Đức yêu cầu ô “Xác nhận đã thu tiền” chỉ hiện khi chọn “Đã giao” cho
+  đơn COD. Codex ẩn và bỏ dấu tích khi đổi sang “Giao thất bại”.
+- Đơn trả trước còn phí giao lại dùng nhãn riêng. Đã thử cả ba trường hợp
+  trên Chrome với đơn mẫu trong cơ sở dữ liệu local riêng.
+
+## 11/12/2026 — Quay về đăng nhập Lenly sau khi thoát Admin
+
+- Đức yêu cầu đăng xuất trang quản lý rồi về trang đăng nhập có tên
+  đăng nhập và mật khẩu. Codex đổi đích điều hướng và xóa phiên tài khoản
+  cùng phiên quản trị nếu trình duyệt đang giữ cả hai.
+- Đã thử đăng nhập, đăng xuất và truy cập lại API bằng tài khoản thử
+  trên Chrome với cơ sở dữ liệu riêng.
+
+## 11/12/2026 — Kết quả thanh toán và lịch sử đơn
+
+- Đức yêu cầu hiển thị kết quả thanh toán và mở đơn trong Tài khoản.
+  Codex dùng kết quả đã ghi trên máy chủ, kiểm tra quyền chủ đơn và giữ
+  đường dẫn tới đúng đơn để xem hoặc thử thanh toán lại.
+- Đã thử checkout trên Chrome qua các kết quả hủy, thất bại và thành công
+  trong mô phỏng local. Kiểm thử tích hợp kiểm tra quyền xem kết quả và
+  trạng thái trước và sau IPN VNPay giả lập.
+
+## 11/12/2026 — Tách đánh giá cá nhân khỏi nhận xét công khai
+
+- Đức yêu cầu trang mở từ lịch sử đơn chỉ hiển thị phần viết hoặc xem
+  đánh giá của chủ đơn. Codex tách dữ liệu cá nhân và chuyển danh sách
+  nhận xét công khai vào trang chi tiết sản phẩm.
+- Kiểm thử tích hợp xác nhận đơn chưa giao chưa thể đánh giá, chủ đơn xem
+  được nhận xét đã gửi, tài khoản khác chỉ đọc qua danh sách công khai.
+
+## 11/12/2026 — Gợi ý bộ quà theo khoảng giá
+
+- Đức yêu cầu nhập hai mức giá và số sản phẩm mỗi bộ, gợi ý ba bộ từ
+  thành phẩm còn hàng, đổi gợi ý và trình bày lại phần tùy chỉnh.
+- Codex kết hợp giá sau khuyến mãi và ưu tiên tổ hợp khác lượt trước.
+  Máy chủ xác thực thành phần, giá, gói quà và tồn kho khi đặt đơn.
+- Đã thử khoảng 250.000–300.000đ với 3 món, đổi gợi ý, chọn hộp, lưu
+  bản soạn, thêm giỏ và đặt đơn trên cơ sở dữ liệu thử. Bộ kiểm thử
+  Node và tích hợp M4 đều đạt.
+
+## 11/12/2026 — Thêm giỏ ngay trong bước tùy chỉnh quà
+
+- Đức yêu cầu bỏ bước tổng kết. Codex chuyển thành tiền và nút thêm giỏ
+  vào từng bộ đang soạn. Đã thử hai bộ, đổi số lượng, chặn số lượng trống
+  và xác nhận giỏ chỉ nhận bộ được chọn.
+
+## 11/12/2026 — Xóa sản phẩm và khuyến mãi trong Admin
+
+- Đức yêu cầu thêm hai nút Xóa và giữ lịch sử với sản phẩm đã có đơn.
+  Codex xóa mềm các sản phẩm còn liên kết và ghi nhật ký thao tác quản trị.
+- Đã thử nút xác nhận trên Chrome, kiểm tra dữ liệu đơn cũ và giao đơn sau
+  khi xóa mềm trên PostgreSQL local riêng. Kiểm thử M4 và 45 bài Node đều đạt.
+
+## 11/12/2026 — Bỏ tay kéo ô mô tả sản phẩm
+
+- Đức yêu cầu giữ ô Mô tả cố định để thao tác kéo không làm các trường
+  khác xê dịch. Codex tắt tay kéo cho ô này trong biểu mẫu sản phẩm Admin.
+
+## 11/12/2026 — Lịch sử đơn hàng trên điện thoại
+
+- Đức yêu cầu sửa lỗi tràn ngang trong lịch sử đơn. Codex dùng thẻ đơn
+  có nhãn trên khung hẹp và giữ bảng ở khung rộng.
+- Đã thử Chrome từ 320 đến 1228 px với dữ liệu mẫu, gồm địa chỉ dài,
+  đơn chưa thanh toán, liên kết đánh giá và lịch sử chưa có đơn.

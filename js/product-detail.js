@@ -1,4 +1,4 @@
-import { categoryLabels } from './products.js';
+import { categoryLabels, products } from './products.js';
 
 /*
  * ======================================================
@@ -31,7 +31,28 @@ import { categoryLabels } from './products.js';
 
 import { getProductById } from './product-utils.js';
 import { addSingle } from './cart.js';
-import { getPurchaseItem, usePurchaseCatalog, usesSampleCatalog } from './purchase-catalog.js';
+import { fetchPurchaseData, getPurchaseItem, usePurchaseCatalog, usesSampleCatalog } from './purchase-catalog.js';
+import { initializeDiyPurchase } from './diy-purchase.js';
+import { giftPackagingRetailCategory, isGiftPackaging } from './gift-packaging.js';
+import { recordProductView, renderRecentlyViewed, renderProductShelf } from './product-shelf.js';
+import { showProductReviewLink } from './product-reviews.js';
+import { buyNowUrl } from './buy-now.js';
+import { renderPrice } from './promotion-price.js';
+
+function showRelatedProducts(catalog, product) {
+    if (!Object.hasOwn(categoryLabels, product.category)) return;
+    const related = catalog.filter(candidate => candidate.category === product.category && candidate.id !== product.id)
+        .slice(0, 3);
+    if (related.length === 0) return;
+
+    const section = document.querySelector('[data-related-products]');
+    const list = section.querySelector('[data-related-list]');
+    renderProductShelf(list, related);
+    section.querySelector('[data-related-category]').href =
+        './products.html?category=' + encodeURIComponent(product.category);
+    section.hidden = false;
+    document.querySelector('[data-catalog-continue]').hidden = true;
+}
 
 
 // ======================================================
@@ -124,21 +145,6 @@ const fromSource = urlParams.get('from');
 // ======================================================
 // 4. HÀM TIỆN ÍCH
 // ======================================================
-
-/**
- * Định dạng giá tiền Việt Nam.
- *
- * @param {number} price
- * @returns {string}
- */
-function formatVND(price) {
-
-    return new Intl.NumberFormat('vi-VN', {
-        style: 'decimal',
-        maximumFractionDigits: 0
-    }).format(price) + 'đ';
-}
-
 
 /**
  * Gán nội dung văn bản cho phần tử HTML.
@@ -393,10 +399,7 @@ function renderProduct(product) {
         product.name
     );
 
-    setText(
-        elements.productPrice,
-        formatVND(product.price)
-    );
+    renderPrice(elements.productPrice, product.price, product.promotionPercent);
 
     setText(
         elements.productDescription,
@@ -862,7 +865,7 @@ function validateQuantity() {
  *
  * @returns {void}
  */
-function handleAddToCart() {
+function handleAddToCart(buyNow) {
 
     clearMessage();
 
@@ -904,6 +907,10 @@ function handleAddToCart() {
 
 
     const quantity = quantityResult.quantity;
+    if (buyNow) {
+        location.assign(buyNowUrl([{ variantId: currentProduct.variantId, quantity }]));
+        return;
+    }
 
 
     // --------------------------------------------------
@@ -1041,16 +1048,27 @@ async function initializeProductDetail() {
     // 11.3. Lấy dữ liệu sản phẩm
     // --------------------------------------------------
 
+    let liveCatalog = [];
     try {
 
         if (usesSampleCatalog()) currentProduct = getProductById(productId.trim());
         else {
-            const response = await fetch('./api/products/' + encodeURIComponent(productId.trim()),{
-                headers:{ Accept:'application/json' },cache:'no-store',signal:AbortSignal.timeout(8000),
-            });
-            if (!response.ok) throw new Error(response.status === 404 ? 'Không tìm thấy sản phẩm đang bán.' : 'Không tải được sản phẩm.');
-            const { data } = await response.json();
-            usePurchaseCatalog([data]);
+            // Các thao tác trên giỏ cần đối chiếu cả những món đã có từ trang khác.
+            liveCatalog = await fetchPurchaseData('./api/products');
+            const data = liveCatalog.find(product => product.id === productId.trim());
+            if (!data) {
+                showProductError('Không tìm thấy sản phẩm đang bán.');
+                return;
+            }
+            if (data.category === 'len-soi') {
+                location.replace('./products.html?view=materials&category=len-soi&q=' + encodeURIComponent(data.id));
+                return;
+            }
+            if (isGiftPackaging(data)) {
+                location.replace(`./products.html?view=materials&category=${giftPackagingRetailCategory}&q=${encodeURIComponent(data.id)}`);
+                return;
+            }
+            usePurchaseCatalog(liveCatalog);
             currentProduct = getPurchaseItem({ productId:data.id });
             const picker = document.getElementById('detail-variant-picker');
             const custom = document.getElementById('detail-order-custom');
@@ -1114,6 +1132,12 @@ async function initializeProductDetail() {
     // --------------------------------------------------
 
     renderProduct(currentProduct);
+    const purchaseHash = currentUrl.hash;
+    initializeDiyPurchase(currentProduct, purchaseHash === '#diy-materials-form' ? 'materials' : 'finished');
+    showRelatedProducts(liveCatalog, currentProduct);
+    recordProductView(currentProduct.id);
+    renderRecentlyViewed(usesSampleCatalog() ? products : liveCatalog, currentProduct.id);
+    if (!usesSampleCatalog()) showProductReviewLink(currentProduct.id);
 
 
     // --------------------------------------------------
@@ -1128,6 +1152,9 @@ async function initializeProductDetail() {
     // --------------------------------------------------
 
     if (elements.addToCartForm) {
+        const buyNowButton = document.getElementById('buy-now-button');
+        buyNowButton.hidden = usesSampleCatalog();
+        buyNowButton.disabled = buyNowButton.hidden;
 
         elements.addToCartForm.addEventListener(
             'submit',
@@ -1135,9 +1162,16 @@ async function initializeProductDetail() {
 
                 event.preventDefault();
 
-                handleAddToCart();
+                handleAddToCart(event.submitter === buyNowButton);
             }
         );
+    }
+    if (purchaseHash === '#add-to-cart-form' || purchaseHash === '#diy-materials-form') {
+        const purchaseForm = document.getElementById(purchaseHash.slice(1));
+        if (purchaseForm && !purchaseForm.hidden) {
+            purchaseForm.focus({ preventScroll: true });
+            purchaseForm.closest('.detail-purchase').scrollIntoView({ block: 'start' });
+        }
     }
 }
 

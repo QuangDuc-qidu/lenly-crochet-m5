@@ -17,7 +17,7 @@ const contact = { recipient:"Khách thử",phone:"0900000102",email:"khach-m4@ex
 const nonce = randomUUID().slice(0,8);
 const date = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Ho_Chi_Minh"}).format(new Date(Date.now()+9*86400_000));
 
-async function startApp(mode) {
+async function startApp(mode, customOrders = false) {
   const reservation = createServer();
   await new Promise(resolve=>reservation.listen(0,"127.0.0.1",resolve));
   const port = reservation.address().port;
@@ -26,7 +26,7 @@ async function startApp(mode) {
     cwd:path.join(__dirname,".."),
     env:{...process.env,HOST:"127.0.0.1",PORT:String(port),M3_ADMIN_PASSWORD:password,M3_SECURE_COOKIES:"0",
       M3_SMTP_HOST:"",M4_PAYMENT_MODE:mode,M4_VNPAY_TMN_CODE:merchant,M4_VNPAY_HASH_SECRET:vnKey,
-      M4_PUBLIC_ORIGIN:"https://lenly-test.invalid"},
+      M4_PUBLIC_ORIGIN:"https://lenly-test.invalid",M4_CUSTOM_ORDERS_ONLINE:customOrders ? "1" : "0"},
     stdio:["ignore","inherit","inherit"],windowsHide:true,
   });
   const base = "http://127.0.0.1:" + port;
@@ -58,9 +58,9 @@ function client(base, cookies = "") {
   };
 }
 
-async function order(guest, body, expected = 201) {
-  const amount = (await guest("/cod/quote",body)).data;
-  return (await guest("/cod/orders",{...contact,...body,requestKey:randomUUID(),quoteVersion:amount.quoteVersion},expected)).data;
+async function order(buyer, body, expected = 201) {
+  const amount = (await buyer("/cod/quote",body)).data;
+  return (await buyer("/cod/orders",{...contact,...body,requestKey:randomUUID(),quoteVersion:amount.quoteVersion},expected)).data;
 }
 
 async function adminState(admin, code, action, body = {}) {
@@ -75,6 +75,7 @@ async function selectPayment(c, body) {
 
 async function tests(base) {
   const guest = client(base);
+  assert.deepEqual((await guest("/payments/config")).data, { enabled:true, provider:"demo" });
   const login = await guest("/admin/login",{password});
   const admin = client(base,login.cookie);
   const a = await guest("/account/register",{name:"Kiểm thử mẫu A",email:"lenly-a-"+nonce+"@example.test",password},201);
@@ -87,10 +88,23 @@ async function tests(base) {
     ?? (await guest("/shipping-areas")).data[0].id;
   const items = [{ variantId:"KC-001-DEFAULT",quantity:1 }];
   const body = { areaId,items };
-  const ready = await order(guest,body);
+  const buyNowPath = "/checkout.html?item=KC-001-DEFAULT%3A1&item=HL-001-DEFAULT%3A2";
+  const signIn = await fetch(base + buyNowPath, { redirect:"manual" });
+  assert.equal(signIn.status,302);
+  const redirect = new URL(signIn.headers.get("location"),base);
+  assert.equal(redirect.pathname,"/account-m4.html");
+  assert.equal(redirect.searchParams.get("returnTo"),buyNowPath.slice(1));
+  const checkout = await fetch(base + buyNowPath, { headers:{ Cookie:a.cookie }, redirect:"manual" });
+  assert.equal(checkout.status,200);
+  await guest("/cod/quote",body,401);
+  await guest("/cod/orders",{...contact,...body},401);
+  const ready = await order(buyer,body);
+  const reviewsPath = "/products/KC-001/reviews";
+  const ownReviewPath = reviewsPath + "/mine?order=" + ready.code;
   assert.equal(ready.status,"pending");
+  assert.deepEqual((await buyer(ownReviewPath)).data,{signedIn:true,canReview:false,review:null});
   await guest("/cod/lookup",{code:ready.code,contact:"bad@example.test"},404);
-  assert.equal((await guest("/cod/lookup",{code:ready.code,contact:contact.email})).data.status,"pending");
+  assert.equal((await buyer("/account/orders")).data.find(item=>item.code===ready.code).status,"pending");
   await admin("/admin/orders/" + ready.code + "/status",{action:"shipping"},409);
   await admin("/admin/orders/" + ready.code + "/confirm",{});
   assert.equal((await guest("/cod/lookup",{code:ready.code,contact:contact.phone})).data.status,"confirmed");
@@ -102,7 +116,14 @@ async function tests(base) {
   await admin("/admin/orders/" + ready.code + "/status",{action:"completed"},409);
   await adminState(admin,ready.code,"completed",{collected:true});
   assert.equal(await stock(),before-1);
-  console.log("PASS 1 · Hàng lẻ COD vãng lai → tra cứu → Admin xác nhận → giao → thu tiền");
+  assert.equal((await buyer(ownReviewPath)).data.canReview,true);
+  const rated = (await buyer(reviewsPath,{orderCode:ready.code,rating:5,comment:"Đánh giá thử từ chủ đơn."},201)).data.review;
+  assert.deepEqual((await buyer(ownReviewPath)).data,{signedIn:true,canReview:false,review:rated});
+  assert.deepEqual((await other(ownReviewPath)).data,{signedIn:true,canReview:false,review:null});
+  assert.deepEqual((await guest(ownReviewPath)).data,{signedIn:false,canReview:false,review:null});
+  assert.deepEqual((await guest(reviewsPath)).data.reviews,[rated]);
+  console.log("PASS 1 · Đăng nhập giữ lựa chọn Mua ngay → đặt COD → Admin xác nhận → giao → thu tiền");
+  console.log("PASS · Chủ đơn xem đánh giá của mình, nhận xét công khai dùng API riêng");
 
   const code = "QA-" + nonce.toUpperCase();
   await admin("/admin/manage/promotions",{productId:"KC-001",percent:10});
@@ -111,31 +132,42 @@ async function tests(base) {
   const packs = { ...body, voucherCode:code, gifts:[{giftSetId:"GIFT-01",setQuantity:1,items:[
     {variantId:"KC-001-DEFAULT",quantity:1},{variantId:"HL-001-DEFAULT",quantity:1},
   ]}] };
-  const quote = (await guest("/cod/quote",packs)).data;
+  const quote = (await buyer("/cod/quote",packs)).data;
   assert.equal(quote.subtotal,125_000);
   assert.equal(quote.productDiscount,9_000);
   assert.equal(quote.voucherDiscount,10_000);
   assert.equal(quote.netSubtotal,106_000);
-  const bundled = await order(guest,packs);
+  const bundled = await order(buyer,packs);
   assert.equal(bundled.giftSets[0].name, "Món quà nhỏ");
   assert.equal(bundled.items.find(i=>i.variantId==="KC-001-DEFAULT").quantity,2);
-  await guest("/cod/quote",packs,422);
+  await buyer("/cod/quote",packs,422);
   await adminState(admin,bundled.code,"cancelled",{ reason:"Thiếu hàng thực tế" });
-  assert.equal((await guest("/cod/quote",packs)).data.voucherDiscount,10_000);
-  const newBundle = await order(guest,packs);
+  assert.equal((await buyer("/cod/quote",packs)).data.voucherDiscount,10_000);
+  const newBundle = await order(buyer,packs);
   await admin("/admin/orders/" + newBundle.code + "/confirm",{});
-  assert.equal((await guest("/cod/lookup",{code:newBundle.code,contact:contact.email})).data.giftSets[0].unitPrice,80_000);
+  assert.equal((await buyer("/account/orders")).data.find(item=>item.code===newBundle.code).giftSets[0].unitPrice,80_000);
   console.log("PASS 2 · Bộ quà + hàng lẻ → tồn gộp → giảm giá/voucher → đơn COD → tra cứu, Admin");
 
   const readyOnline = await order(buyer,{...body,paymentMethod:"sandbox"});
   assert.equal(readyOnline.status,"awaiting_payment");
   await guest("/payments/start",{kind:"ready",code:readyOnline.code,contact:contact.email},404);
   const first = await selectPayment(buyer,{kind:"ready",code:readyOnline.code});
+  const paymentResult = id => "/payments/result?id=" + id;
+  await guest(paymentResult(first.id),undefined,401);
+  await other(paymentResult(first.id),undefined,404);
+  assert.equal((await buyer(paymentResult(first.id))).data.status,"pending");
   await guest("/payments/demo",{id:first.id,ticket:first.ticket,outcome:"failed"});
+  assert.equal((await buyer(paymentResult(first.id))).data.status,"failed");
+  assert.equal((await buyer(paymentResult(first.id))).data.canRetry,true);
   const retry = await selectPayment(buyer,{kind:"ready",code:readyOnline.code});
   assert.notEqual(retry.id,first.id);
   assert.equal(retry.expiresAt,readyOnline.expiresAt);
   await guest("/payments/demo",{id:retry.id,ticket:retry.ticket,outcome:"paid"});
+  const paidResult = (await buyer(paymentResult(retry.id))).data;
+  assert.equal(paidResult.code,readyOnline.code);
+  assert.equal(paidResult.status,"paid");
+  assert.equal(paidResult.orderStatus,"pending");
+  assert.equal(paidResult.canRetry,false);
   assert.equal((await guest("/payments/demo",{id:retry.id,ticket:retry.ticket,outcome:"paid"})).data.duplicate,true);
   assert.equal((await buyer("/account/orders")).data.find(x=>x.code===readyOnline.code).paymentStatus,"paid");
   assert.equal((await other("/account/orders")).data.some(x=>x.code===readyOnline.code),false);
@@ -212,14 +244,127 @@ async function tests(base) {
   await other("/account",undefined,401);
   const dashboard = (await admin("/admin/manage/dashboard")).data;
   assert.ok(Number(dashboard.revenue)>0 && Number(dashboard.orders)>=5);
+  assert.equal(dashboard.has_custom_requests,true);
+  assert.ok(Number(dashboard.ready_revenue) < Number(dashboard.revenue));
+  assert.equal(Object.values(dashboard.ready_status_counts).reduce((total,count)=>total+count,0),Number(dashboard.ready_orders));
+  assert.equal(dashboard.ready_status_counts.completed,1);
+  assert.equal(dashboard.ready_status_counts.cancelled,1);
+  assert.equal(dashboard.custom_status_counts.completed,1);
+  assert.equal(dashboard.custom_status_counts.cancelled,1);
+  const countedOrders = [...Object.values(dashboard.ready_status_counts), ...Object.values(dashboard.custom_status_counts)];
+  assert.equal(countedOrders.reduce((total, count)=>total+count,0),Number(dashboard.orders));
   console.log("PASS · Admin danh mục, sản phẩm, biến thể, mẫu bộ, quyền, voucher, hoàn tiền và thống kê");
+
+  const remove = "/admin/manage/categories/remove";
+  await buyer(remove,{ id:"qa-" + nonce },401);
+  const used = await admin(remove,{ id:"qa-" + nonce },409);
+  assert.equal(used.json.error.code,"CATEGORY_IN_USE");
+  const categoryId = "qa-empty-" + nonce;
+  await admin("/admin/manage/categories",{ id:categoryId,name:"Danh mục thử xóa" });
+  const voucher = await admin("/admin/manage/vouchers",{
+    code:"TEST-CAT-" + nonce.toUpperCase(), kind:"fixed", amount:1000, maxUses:1,
+    categoryId, endsAt:new Date(Date.now()+86400_000).toISOString(),
+  });
+  assert.ok(voucher.data.enabled);
+  await admin(remove,{ id:categoryId },409);
+  await pool.query("UPDATE shop_vouchers SET category_id=NULL WHERE code=$1",[voucher.data.code]);
+  assert.equal((await admin(remove,{ id:categoryId })).data.id,categoryId);
+  await admin(remove,{ id:categoryId },404);
+  assert.ok(!(await admin("/admin/manage/categories")).data.some(category=>category.id===categoryId));
+  assert.equal((await pool.query(
+    "SELECT event FROM shop_admin_events WHERE subject=$1 ORDER BY id DESC LIMIT 1",
+    ["categories:" + categoryId])).rows[0].event,"removed");
+  console.log("PASS · Xóa danh mục trống, giữ danh mục có sản phẩm/voucher và lưu vết");
+
+  const shipping = "/admin/manage/shipping";
+  assert.deepEqual((await admin(shipping)).data,{hcm:20000,other:40000});
+  await buyer(shipping,{hcm:21000,other:41000},401);
+  await admin(shipping,{hcm:21000,other:-1},400);
+  assert.deepEqual((await admin(shipping)).data,{hcm:20000,other:40000});
+  await admin(shipping,{hcm:21000,other:41000});
+  const provinces = (await guest("/shipping-areas?level=province")).data;
+  assert.ok(provinces.length > 2 && provinces.some(area=>area.id === "province-79"));
+  for (const area of provinces) assert.equal(area.baseFee,area.id === "province-79" ? 21000 : 41000);
+  for (const [areaId, fee] of [["province-79",21000],["demo-outer",21000],["province-01",41000]]) {
+    assert.equal((await buyer("/cod/quote",{areaId,items})).data.shippingFee,fee);
+  }
+  assert.equal((await buyer("/cod/quote",{
+    areaId:"province-01",items:[{variantId:"KC-001-DEFAULT",quantity:8}],
+  })).data.shippingFee,0);
+  const shippedOutside = await order(buyer,{areaId:"province-01",items});
+  assert.equal((await admin("/admin/orders/" + shippedOutside.code)).data.shippingFee,41000);
+  assert.equal((await admin("/admin/orders/" + ready.code)).data.shippingFee,ready.shippingFee);
+  console.log("PASS · Hai mức phí áp dụng cho checkout, miễn phí đạt ngưỡng và giữ phí đơn đã đặt");
+
+  await pool.query("UPDATE cod_orders SET created_at=$1 WHERE code=$2",["2026-02-08T16:59:59.999Z",ready.code]);
+  await pool.query("UPDATE cod_orders SET created_at=$1 WHERE code=$2",["2026-02-08T17:00:00.000Z",shippedOutside.code]);
+  const orderSearch = "/admin/orders?";
+  const oneDay = "from=2026-02-08&to=2026-02-08";
+  await buyer(orderSearch + oneDay,undefined,401);
+  assert.deepEqual((await admin(orderSearch + oneDay)).data.map(row=>row.code),[ready.code]);
+  assert.deepEqual((await admin(orderSearch + "to=2026-02-09&status=pending&q=" + shippedOutside.code.slice(-8).toLowerCase()))
+    .data.map(row=>row.code),[shippedOutside.code]);
+  assert.deepEqual((await admin(orderSearch + "from=2026-02-09&q=" + ready.code)).data,[]);
+  await admin(orderSearch + "from=2026-02-09&to=2026-02-08",undefined,400);
+  await admin(orderSearch + "from=2026-02-30",undefined,400);
+  console.log("PASS · Lọc ngày đặt theo giờ Việt Nam, gồm cả ngày cuối và kết hợp trạng thái/mã đơn");
+
+  const productPath = "/admin/manage/products";
+  const promotionPath = "/admin/manage/promotions";
+  const product = { id:"QA-002",categoryId:"qa-"+nonce,name:"Mẫu thử xóa",
+    description:"Mẫu",image:"images/product-1.webp",displayOrder:100 };
+  const variant = { id:"QA-002-DEFAULT",productId:product.id,name:"Mặc định",price:30_000,stock:5 };
+  const purchase = { areaId,items:[{ variantId:variant.id,quantity:1 }] };
+  await admin(productPath,product);
+  await admin("/admin/manage/variants",variant);
+  await buyer(productPath + "/remove",{id:product.id},401);
+  assert.equal((await admin(productPath + "/remove",{id:product.id})).data.softDeleted,false);
+  assert.equal((await pool.query("SELECT id FROM products WHERE id=$1",[product.id])).rowCount,0);
+  assert.equal((await pool.query("SELECT id FROM product_variants WHERE id=$1",[variant.id])).rowCount,0);
+
+  await admin(productPath,product);
+  await admin("/admin/manage/variants",variant);
+  const discount = (await admin(promotionPath,{productId:product.id,percent:10})).data;
+  const savedOrder = await order(buyer,purchase);
+  assert.equal(savedOrder.productDiscount,3_000);
+  await buyer(promotionPath + "/remove",{id:discount.id},401);
+  await admin(promotionPath + "/remove",{id:discount.id});
+  await admin(promotionPath + "/remove",{id:discount.id},404);
+  assert.ok(!(await admin(promotionPath)).data.some(row=>row.id===discount.id));
+  assert.equal((await buyer("/cod/quote",purchase)).data.productDiscount,0);
+
+  assert.equal((await admin(productPath + "/remove",{id:product.id})).data.softDeleted,true);
+  await admin(productPath + "/remove",{id:product.id},404);
+  assert.ok(!(await admin(productPath)).data.some(row=>row.id===product.id));
+  assert.ok(!(await admin("/admin/manage/variants")).data.some(row=>row.id===variant.id));
+  await admin(productPath,product,409);
+  await admin("/admin/manage/variants",variant,409);
+  assert.equal((await fetch(base + "/api/products/" + product.id)).status,404);
+  await admin("/admin/orders/" + savedOrder.code + "/confirm",{});
+  await adminState(admin,savedOrder.code,"preparing");
+  await adminState(admin,savedOrder.code,"shipping");
+  await adminState(admin,savedOrder.code,"completed",{collected:true});
+  const history = (await buyer("/account/orders")).data.find(row=>row.code===savedOrder.code);
+  assert.equal(history.status,"completed");
+  assert.equal(history.total,savedOrder.total);
+  assert.equal(history.productDiscount,savedOrder.productDiscount);
+  assert.equal(history.items[0].productName,product.name);
+  assert.equal(history.items[0].unitPrice,variant.price);
+  console.log("PASS · Xóa sản phẩm chưa dùng, xóa mềm sản phẩm đã bán, xóa khuyến mãi và giữ lịch sử đơn");
 }
 
 async function verifyVnpay(base) {
   const guest = client(base);
+  assert.deepEqual((await guest("/payments/config")).data, { enabled:true, provider:"vnpay" });
+  const account = await guest("/account/login",{ identifier:"lenly-a-"+nonce+"@example.test",password });
+  const buyer = client(base,account.cookie);
+  assert.deepEqual((await guest("/custom/config")).data, { acceptsNewRequests:false });
+  assert.equal((await buyer("/custom/requests",{},403)).json.error.code,"CUSTOM_ORDER_CONTACT_ONLY");
+  assert.ok((await buyer("/custom/requests")).data.length > 0);
+  console.log("PASS · Bản mặc định nhận đặt làm qua Zalo và giữ lịch sử yêu cầu cũ");
   const areaId = (await guest("/shipping-areas")).data[0].id;
-  const sample = await order(guest,{areaId,items:[{variantId:"PK-001-DEFAULT",quantity:1}],paymentMethod:"sandbox"});
-  const payment = await selectPayment(guest,{kind:"ready",code:sample.code,contact:contact.email});
+  const sample = await order(buyer,{areaId,items:[{variantId:"PK-001-DEFAULT",quantity:1}],paymentMethod:"sandbox"});
+  const payment = await selectPayment(buyer,{kind:"ready",code:sample.code});
   const uri = new URL(payment.url);
   assert.equal(uri.origin,"https://sandbox.vnpaytest.vn");
   assert.equal(uri.searchParams.get("vnp_Amount"),String(payment.amount*100));
@@ -227,6 +372,8 @@ async function verifyVnpay(base) {
     vnp_Amount:String(payment.amount*100),vnp_ResponseCode:"00",vnp_TransactionStatus:"00",
     vnp_TmnCode:merchant,vnp_TransactionNo:"610901",vnp_TxnRef:payment.id.replaceAll("-",""),
   };
+  const resultPath = "/payments/result?id=" + baseFields.vnp_TxnRef;
+  assert.equal((await buyer(resultPath)).data.status,"pending");
   function sign(fields) {
     return createHmac("sha512",vnKey).update(new URLSearchParams(Object.entries(fields).sort()).toString()).digest("hex");
   }
@@ -237,15 +384,16 @@ async function verifyVnpay(base) {
   assert.equal(await notify(baseFields,"0".repeat(128)),"97");
   assert.equal(await notify({...baseFields,vnp_Amount:String(payment.amount*100+100)}),"04");
   assert.equal(await notify(baseFields),"00");
+  assert.equal((await buyer(resultPath)).data.status,"paid");
   assert.equal(await notify(baseFields),"02");
-  assert.equal((await guest("/cod/lookup",{code:sample.code,contact:contact.email})).data.paidAmount,payment.amount);
+  assert.equal((await buyer("/account/orders")).data.find(item=>item.code===sample.code).paidAmount,payment.amount);
   console.log("PASS · Hợp đồng VNPay Sandbox qua IPN giả lập ký hợp lệ trong kiểm thử cục bộ");
 }
 
 async function main() {
   const apps = [];
   try {
-    apps.push(await startApp("demo"));
+    apps.push(await startApp("demo",true));
     await tests(apps[0].base);
     apps.push(await startApp("vnpay"));
     await verifyVnpay(apps[1].base);

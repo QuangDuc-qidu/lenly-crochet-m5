@@ -5,6 +5,7 @@ const { customEvent } = require("./custom");
 const { requestRefund } = require("./refunds");
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const compactRef = /^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/i;
 const noPayment = () => new OrderError(404, "PAYMENT_NOT_FOUND", "Không tìm thấy giao dịch phù hợp.");
 const checkedSignature = (actual, expected) => typeof actual === "string"
   && actual.length === expected.length && timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
@@ -66,6 +67,24 @@ async function orderLock(db, readyId, customId) {
 }
 
 function createPayments(pool) {
+  async function result(ref, account) {
+    const compact = typeof ref === "string" && ref.match(compactRef);
+    const id = compact ? compact.slice(1).join("-") : ref;
+    if (typeof id !== "string" || !uuid.test(id)) throw noPayment();
+    const { rows:[payment] } = await pool.query(
+      "SELECT o.code, p.amount, p.provider, o.status AS \"orderStatus\", o.payment_status AS \"orderPaymentStatus\", "
+      + "CASE WHEN p.status='pending' AND p.expires_at<=now() THEN 'expired' ELSE p.status END AS status, "
+      + "r.status AS \"refundStatus\", "
+      + "(o.status='awaiting_payment' AND o.expires_at>now() "
+      + "AND (p.status IN ('failed','cancelled') OR p.status='pending' AND p.expires_at<=now())) AS \"canRetry\" "
+      + "FROM shop_payments p JOIN cod_orders o ON o.id=p.cod_order_id "
+      + "LEFT JOIN shop_refunds r ON r.payment_id=p.id WHERE p.id=$1 AND o.account_id=$2",
+      [id,account.id],
+    );
+    if (!payment) throw noPayment();
+    return payment;
+  }
+
   async function start(body, account, ip) {
     const kind = body?.kind;
     if (!["ready","deposit","balance"].includes(kind)) throw noPayment();
@@ -184,7 +203,7 @@ function createPayments(pool) {
       key.startsWith("vnp_") && !["vnp_SecureHash","vnp_SecureHashType"].includes(key) && typeof value === "string"));
     if (!/^[a-f0-9]{128}$/i.test(hash ?? "") || !checkedSignature(hash.toLowerCase(), vnpHash(params,config.secret))
       || params.vnp_TmnCode !== config.merchant) return { RspCode:"97", Message:"Invalid checksum" };
-    const ref = params.vnp_TxnRef?.match(/^([a-f0-9]{8})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{12})$/i);
+    const ref = params.vnp_TxnRef?.match(compactRef);
     if (!ref) return { RspCode:"01", Message:"Order not found" };
     if (!/^\d{3,14}$/.test(params.vnp_Amount ?? "") || Number(params.vnp_Amount) % 100 !== 0) {
       return { RspCode:"04", Message:"Invalid amount" };
@@ -202,7 +221,7 @@ function createPayments(pool) {
     }
   }
 
-  return { start, demo, ipn };
+  return { start, demo, ipn, result };
 }
 
 module.exports = { createPayments, availablePayments };

@@ -8,6 +8,10 @@ class OrderError extends Error {
 
 const orderCodePattern = /^LENLY-[A-F0-9]{16}$/;
 const variantIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const gramsPerYarnUnit = 5;
+const minMeasuredYarnGrams = 10;
+const maxYarnUnits = 2000;
+const legacyYarnPackSizes = [20, 50, 100];
 
 function invalid(message) {
   return new OrderError(400, "INVALID_ORDER", message);
@@ -46,28 +50,35 @@ function contactDetails(body) {
   return { recipient, email, phone, address };
 }
 
-function normalizeItems(items) {
+function normalizeItems(items, singleItems = false) {
   if (!Array.isArray(items) || items.length > 30) throw invalid("Danh sách món không hợp lệ.");
   const quantities = new Map();
+  const limit = singleItems ? maxYarnUnits : 99;
   for (const item of items) {
     const id = item?.variantId;
     const quantity = item?.quantity;
-    if (typeof id !== "string" || !variantIdPattern.test(id) || !Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+    const packGrams = item?.packGrams;
+    if (typeof id !== "string" || !variantIdPattern.test(id) || !Number.isInteger(quantity) || quantity < 1 || quantity > limit) {
       throw invalid("Biến thể hoặc số lượng sản phẩm không hợp lệ.");
     }
-    const total = (quantities.get(id) ?? 0) + quantity;
-    if (total > 99) throw invalid("Số lượng tối đa mỗi biến thể là 99.");
-    quantities.set(id, total);
+    if (packGrams !== undefined && (!singleItems || !legacyYarnPackSizes.includes(packGrams) ||
+      quantity % (packGrams / gramsPerYarnUnit) !== 0)) {
+      throw invalid("Quy cách gói len không hợp lệ.");
+    }
+    const key = packGrams ? id + ":" + packGrams : id;
+    const total = (quantities.get(key)?.quantity ?? 0) + quantity;
+    if (total > limit) throw invalid("Số lượng vượt giới hạn cho phép.");
+    quantities.set(key, { variantId: id, quantity: total, ...(packGrams ? { packGrams } : {}) });
   }
-  return [...quantities].sort(([a], [b]) => a.localeCompare(b))
-    .map(([variantId, quantity]) => ({ variantId, quantity }));
+  return [...quantities.values()].sort((a, b) => a.variantId.localeCompare(b.variantId)
+    || (a.packGrams ?? 0) - (b.packGrams ?? 0));
 }
 
 function aggregateCartItems({ items, gifts = [] }) {
   const quantities = new Map();
   function add(variantId, quantity) {
     const total = (quantities.get(variantId) ?? 0) + quantity;
-    if (total > 99) throw invalid(`Tối đa 99 món cho biến thể ${variantId} trong toàn giỏ.`);
+    if (total > maxYarnUnits) throw invalid(`Số lượng của ${variantId} trong toàn giỏ vượt giới hạn.`);
     quantities.set(variantId, total);
   }
   for (const item of items) add(item.variantId, item.quantity);
@@ -79,7 +90,7 @@ function aggregateCartItems({ items, gifts = [] }) {
 function cartInput(body) {
   const areaId = cleanText(body?.areaId);
   if (!areaId || areaId.length > 64) throw invalid("Vui lòng chọn khu vực giao hàng.");
-  const items = normalizeItems(body?.items);
+  const items = normalizeItems(body?.items, true);
   const rawGifts = body.gifts === undefined ? [] : body.gifts;
   if (!Array.isArray(rawGifts) || rawGifts.length > 30 || body.items.length + rawGifts.length > 30) {
     throw invalid("Đơn COD hỗ trợ tối đa 30 dòng hàng lẻ và bộ quà.");
@@ -105,4 +116,5 @@ function cartInput(body) {
   return cart;
 }
 
-module.exports = { OrderError, orderCodePattern, cleanText, emailValue, phoneValue, contactDetails, cartInput, aggregateCartItems, voucherCode };
+module.exports = { OrderError, orderCodePattern, cleanText, emailValue, phoneValue, contactDetails, cartInput,
+  aggregateCartItems, voucherCode, gramsPerYarnUnit, minMeasuredYarnGrams };

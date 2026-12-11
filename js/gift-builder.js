@@ -1,11 +1,14 @@
 import { giftSets } from './gift-sets.js';
+import { products as sampleProducts } from './products.js';
 import { formatPrice } from './product-utils.js';
+import { saleAmount } from './promotion-price.js';
 import {
   fetchPurchaseData, getPurchaseItem, getPurchaseVariant, purchaseItemsTotal,
   usePurchaseCatalog, usesSampleCatalog,
 } from './purchase-catalog.js';
-import { recommendGiftSets } from './gift-recommendations.js';
+import { customGiftName, customGiftSetId, isGiftProduct, maxSuggestedProducts, recommendGiftSets } from './gift-recommendations.js';
 import { addGiftSet } from './cart.js';
+import { giftPackagingGroups, isGiftPackaging } from './gift-packaging.js';
 import {
   loadGiftDraft, clearGiftDraft, loadGiftWorkspace, saveGiftWorkspace,
   createWorkspaceDraft, duplicateWorkspaceDraft,
@@ -14,24 +17,33 @@ import {
 // Mỗi draftId là một khung độc lập; items luôn được sao chép sâu khi nhân bản.
 let workspace = loadGiftWorkspace();
 let recommended = [];
-let recommendationBudget = null;
+let lastCriteria = null;
 const messages = new Map();
 const editor = document.querySelector('#gift-editor-list');
-const summary = document.querySelector('#gift-workspace-summary');
-const budgetInput = document.querySelector('#gift-budget');
+const editorCartLink = document.querySelector('[data-gift-editor-cart]');
+const budgetForm = document.querySelector('#gift-budget-form');
+const minimumInput = document.querySelector('#gift-budget-min');
+const maximumInput = document.querySelector('#gift-budget-max');
+const countInput = document.querySelector('#gift-product-count');
 const recommendButton = document.querySelector('#btn-recommend');
 const integer = value => Number.isSafeInteger(value) && value > 0;
 const copy = value => JSON.parse(JSON.stringify(value));
 const sampleCatalog = usesSampleCatalog();
 let templates = giftSets;
+let giftVariants = sampleProducts.map(product => getPurchaseItem({ productId: product.id }));
+let packagingOptions = [];
 let catalogError = '';
 if (!sampleCatalog) {
-  message('#recommend-message', 'Đang tải mẫu bộ quà…');
+  message('#recommend-message', 'Đang tải danh mục thành phẩm…');
   try {
     const [products, liveTemplates] = await Promise.all([
       fetchPurchaseData('./api/products'), fetchPurchaseData('./api/order-flow/gift-sets'),
     ]);
     usePurchaseCatalog(products);
+    giftVariants = products.filter(isGiftProduct)
+      .flatMap(product => product.variants.map(variant => getPurchaseVariant(variant.id)));
+    packagingOptions = products.filter(isGiftPackaging)
+      .flatMap(product => product.variants.map(variant => getPurchaseVariant(variant.id)));
     templates = liveTemplates;
   } catch (error) {
     templates = [];
@@ -55,28 +67,45 @@ function button(text, action, secondary = true) {
   return node;
 }
 function allowedVariants(draft) {
+  if (draft.sourceGiftSetId === customGiftSetId) return giftVariants.map(product => product.variantId);
   const source = templates.find(set => set.id === draft.sourceGiftSetId);
   const defaults = source?.allowedProductIds?.map(id => id + '-DEFAULT');
-  return source?.allowedVariantIds ?? defaults ?? draft.items.map(item => item.variantId ?? item.productId + '-DEFAULT');
+  return (source?.allowedVariantIds ?? defaults ?? draft.items.map(item => item.variantId ?? item.productId + '-DEFAULT'))
+    .filter(id => !isGiftPackaging(getPurchaseVariant(id)));
 }
 function evaluate(draft) {
   try {
     if (catalogError) throw Error(catalogError);
     if (!integer(draft.budget)) throw Error('Nhập ngân sách nguyên dương cho một bộ.');
     if (!integer(draft.setQuantity)) throw Error('Số bộ phải là số nguyên dương.');
-    if (!draft.items.length) throw Error('Bộ chưa có sản phẩm. Hãy thêm ít nhất một món.');
-    if (!sampleCatalog && !templates.some(set => set.id === draft.sourceGiftSetId)) {
-      throw Error('Mẫu cũ không còn nhận mua. Hãy chọn mẫu đang bán để tạo bộ mới.');
+    const packaging = draft.items.filter(item => isGiftPackaging(getPurchaseItem(item)));
+    if (draft.items.length === packaging.length) throw Error('Bộ chưa có sản phẩm. Hãy thêm ít nhất một món.');
+    if (!sampleCatalog && draft.sourceGiftSetId !== customGiftSetId && !templates.some(set => set.id === draft.sourceGiftSetId)) {
+      throw Error('Bộ mẫu đã ngừng bán. Hãy chọn gợi ý mới để soạn bộ khác.');
     }
-    if (draft.items.some(item => !allowedVariants(draft).includes(getPurchaseItem(item)?.variantId))) {
+    const allowed = new Set(allowedVariants(draft));
+    if (draft.items.some(item => {
+      const product = getPurchaseItem(item);
+      return !isGiftPackaging(product) && !allowed.has(product?.variantId);
+    })) {
       throw Error('Có sản phẩm không còn trong danh sách được phép. Hãy thay hoặc bỏ sản phẩm đó.');
+    }
+    if (packaging.some(item => getPurchaseItem(item).stockDemo < draft.setQuantity)) {
+      throw Error('Hộp, nơ hoặc thiệp đã chọn không đủ cho số bộ này. Hãy đổi lựa chọn hoặc giảm số bộ.');
+    }
+    const quantities = new Map();
+    for (const item of draft.items) {
+      const product = getPurchaseItem(item);
+      const needed = (quantities.get(product.variantId) ?? 0) + item.quantity * draft.setQuantity;
+      if (needed > product.stockDemo) throw Error(`${product.name} chỉ còn ${product.stockDemo} sản phẩm.`);
+      quantities.set(product.variantId, needed);
     }
     const unitTotal = purchaseItemsTotal(draft.items);
     const total = unitTotal * draft.setQuantity;
     if (!Number.isSafeInteger(total)) throw Error('Tổng tiền vượt giới hạn an toàn. Hãy giảm số lượng.');
-    return { unitTotal, total, error: '' };
+    return { unitTotal, total, packagingTotal: purchaseItemsTotal(packaging), error: '' };
   } catch (error) {
-    return { unitTotal: null, total: null, error: error.message };
+    return { unitTotal: null, total: null, packagingTotal: null, error: error.message };
   }
 }
 function price(value) {
@@ -131,7 +160,7 @@ function renderItem(draft, item, index) {
   }
   const info = element('div', 'gift-editor-item-info');
   info.append(element('h4', '', product?.name ?? `Không tìm thấy: ${item.productId}`));
-  info.append(element('p', '', product ? `${product.variantName} · ${formatPrice(product.price)}` : 'Hãy thay hoặc bỏ sản phẩm này.'));
+  info.append(element('p', '', product ? `${product.variantName} · ${formatPrice(saleAmount(product.price, product.promotionPercent))}` : 'Hãy thay hoặc bỏ sản phẩm này.'));
   const label = element('label', '', 'Sản phẩm và biến thể');
   const select = element('select', 'gift-product-select');
   select.dataset.field = 'product'; select.dataset.index = index;
@@ -140,7 +169,7 @@ function renderItem(draft, item, index) {
   for (const id of new Set([...allowedVariants(draft), selected])) {
     const candidate = getPurchaseVariant(id);
     const option = element('option', '', candidate
-      ? `${candidate.name} · ${candidate.variantName} · ${formatPrice(candidate.price)}${candidate.stockDemo === 0 ? ' · Hết hàng' : ''}`
+      ? `${candidate.name} · ${candidate.variantName} · ${formatPrice(saleAmount(candidate.price, candidate.promotionPercent))}${candidate.stockDemo === 0 ? ' · Hết hàng' : ''}`
       : `Mã không còn bán: ${id}`);
     option.value = id;
     option.selected = id === selected;
@@ -148,129 +177,193 @@ function renderItem(draft, item, index) {
     select.append(option);
   }
   label.append(select);
-  info.append(label, field('Số lượng trong một bộ', item.quantity, 'quantity', draft.draftId, index));
+  const controls = element('div', 'gift-item-controls');
+  controls.append(label, field('Số lượng trong một bộ', item.quantity, 'quantity', draft.draftId, index));
+  info.append(controls);
+  const actions = element('div','gift-item-actions');
   if (product) {
     const link = element('a', 'gift-detail-link', 'Xem chi tiết sản phẩm');
     link.href = `product-detail.html?id=${encodeURIComponent(product.id)}&from=gift`;
-    link.dataset.productDetail = '';
-    info.append(link);
+    actions.append(link);
   }
-  const remove = button('Bỏ sản phẩm', 'remove-item'); remove.dataset.index = index;
-  info.append(remove); row.append(info);
+  const remove = button('Bỏ món', 'remove-item'); remove.dataset.index = index;
+  actions.append(remove);
+  info.append(actions);
+  row.append(info);
   return row;
+}
+
+function renderPackaging(draft, evaluation) {
+  const fieldset = element('fieldset', 'gift-packaging');
+  fieldset.append(element('legend', '', 'Gói quà'));
+  const choices = element('div', 'gift-packaging-choices');
+  for (const [category, name, defaultLabel] of giftPackagingGroups) {
+    const field = element('div', 'gift-draft-field');
+    const label = element('label', '', name);
+    const select = element('select');
+    select.id = `gift-${draft.draftId}-${category}`;
+    label.htmlFor = select.id;
+    select.dataset.field = 'packaging';
+    select.dataset.category = category;
+    select.add(new Option(defaultLabel, ''));
+    const selected = draft.items.find(item => getPurchaseItem(item)?.category === category);
+    for (const option of packagingOptions.filter(product => product.category === category)) {
+      const row = new Option(`${option.name} · ${formatPrice(saleAmount(option.price, option.promotionPercent))}${option.stockDemo === 0 ? ' · Hết hàng' : ''}`, option.variantId);
+      row.disabled = option.stockDemo === 0 && option.variantId !== selected?.variantId;
+      select.add(row);
+    }
+    select.value = selected?.variantId ?? '';
+    field.append(label, select);
+    choices.append(field);
+  }
+  fieldset.append(choices, element('p', 'gift-packaging-total', `Tiền gói quà mỗi bộ · ${price(evaluation.packagingTotal)}`));
+  return fieldset;
 }
 function renderCard(draft, index) {
   const card = element('article', 'gift-draft-card');
   card.dataset.draftId = draft.draftId;
   const heading = element('h3', '', `Bộ ${index + 1} · ${draft.name}`);
   heading.tabIndex = -1;
-  card.append(heading);
-  card.append(element('p', 'gift-draft-caption', draft.copyOfDraftId || draft.copiedFromLineId
-    ? 'Bản sao chỉnh riêng. Đổi món hoặc số lượng ở khung này không thay đổi bộ gốc.'
-    : 'Các sản phẩm bên dưới cùng tạo thành một bộ quà.'));
-  const settings = element('div', 'gift-draft-settings');
-  settings.append(field('Ngân sách cho một bộ (VNĐ)', draft.budget, 'budget', draft.draftId),
-    field('Số bộ muốn mua', draft.setQuantity, 'setQuantity', draft.draftId));
-  card.append(settings);
-  const items = element('div', 'gift-draft-items');
-  draft.items.forEach((item, itemIndex) => items.append(renderItem(draft, item, itemIndex)));
-  if (!draft.items.length) items.append(element('p', 'gift-empty-message', 'Bộ đang trống. Nhấn “Thêm sản phẩm” để chọn món.'));
-  card.append(items);
-  const addProduct = button('+ Thêm sản phẩm', 'add-product');
-  addProduct.disabled = !allowedVariants(draft).some(id => getPurchaseVariant(id)?.stockDemo > 0);
-  card.append(addProduct);
   const evaluation = evaluate(draft);
-  card.append(element('p', 'gift-draft-price', `Giá một bộ: ${price(evaluation.unitTotal)}`));
-  card.append(element('p', 'gift-draft-note', draftNote(draft, evaluation)));
+  const header = element('div','gift-draft-header');
+  header.append(heading, element('p', 'gift-draft-price', `${price(evaluation.unitTotal)} / bộ`));
+  card.append(header);
+  const columns = element('div','gift-draft-columns');
+  const products = element('div','gift-draft-main');
+  const options = element('div','gift-draft-options');
+  products.append(element('h4','gift-draft-subtitle','Sản phẩm trong bộ'));
+  options.append(element('h4','gift-draft-subtitle','Ngân sách và số bộ'));
+  const settings = element('div', 'gift-draft-settings');
+  if (draft.minimumBudget) settings.append(field('Từ (đ)', draft.minimumBudget, 'minimumBudget', draft.draftId));
+  settings.append(field(draft.minimumBudget ? 'Đến (đ)' : 'Ngân sách tối đa (đ)', draft.budget, 'budget', draft.draftId),
+    field('Số bộ muốn mua', draft.setQuantity, 'setQuantity', draft.draftId));
+  options.append(settings, element('p', 'gift-draft-note', draftNote(draft, evaluation)));
+  const items = element('div', 'gift-draft-items');
+  draft.items.forEach((item, itemIndex) => {
+    if (!isGiftPackaging(getPurchaseItem(item))) items.append(renderItem(draft, item, itemIndex));
+  });
+  if (!items.children.length) items.append(element('p', 'gift-empty-message', 'Bộ đang trống. Nhấn “Thêm sản phẩm” để chọn món.'));
+  products.append(items);
+  const addProduct = button('+ Thêm sản phẩm', 'add-product');
+  addProduct.disabled = items.querySelectorAll('.gift-editor-item').length >= maxSuggestedProducts
+    || !allowedVariants(draft).some(id => getPurchaseVariant(id)?.stockDemo > 0);
+  products.append(addProduct);
+  if (packagingOptions.length) options.append(renderPackaging(draft, evaluation));
+  const purchase = element('div','gift-draft-purchase');
+  const total = element('p','gift-draft-total');
+  total.append(element('span','','Thành tiền'),element('strong','',price(evaluation.total)));
+  const add = button('Thêm bộ này vào giỏ', 'add-cart', false);
+  add.disabled = Boolean(evaluation.error);
+  const feedback = element('p','gift-message gift-draft-feedback',messages.get(draft.draftId) ?? '');
+  feedback.setAttribute('role','status');
+  purchase.append(total,add,feedback);
+  options.append(purchase);
+  columns.append(products,options);
+  card.append(columns);
   const actions = element('div', 'gift-draft-actions');
   actions.append(button('Nhân bản bộ này', 'duplicate'), button('Bỏ bộ đang soạn', 'remove-draft'));
   card.append(actions);
   return card;
 }
-function renderSummary(draft, index) {
-  const result = evaluate(draft);
-  const row = element('article', 'gift-summary-row'); row.dataset.draftId = draft.draftId;
-  row.append(element('h3', '', `Bộ ${index + 1} · ${draft.name}`));
-  row.append(element('p', '', `${price(result.unitTotal)}/bộ × ${draft.setQuantity} bộ`));
-  row.append(element('strong', '', `Thành tiền: ${price(result.total)}`));
-  const add = button('Thêm bộ này vào giỏ', 'add-cart', false);
-  add.disabled = Boolean(result.error);
-  row.append(add);
-  const feedback = element('p', 'gift-message', messages.get(draft.draftId) ?? result.error);
-  feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
-  row.append(feedback);
-  return row;
-}
 function draftNote(draft, evaluation) {
-  return evaluation.error || (evaluation.unitTotal > draft.budget
-    ? `Vượt ngân sách ${formatPrice(evaluation.unitTotal - draft.budget)} cho một bộ. Bạn vẫn có thể thêm vào giỏ nếu đủ số lượng.`
-    : `Còn lại ${formatPrice(draft.budget - evaluation.unitTotal)} trong ngân sách một bộ.`);
+  if (evaluation.error) return evaluation.error;
+  const { unitTotal } = evaluation;
+  if (unitTotal > draft.budget) return `Cao hơn ngân sách ${formatPrice(unitTotal - draft.budget)} mỗi bộ.`;
+  if (draft.minimumBudget && unitTotal < draft.minimumBudget) {
+    return `Thấp hơn mức tối thiểu ${formatPrice(draft.minimumBudget - unitTotal)} mỗi bộ.`;
+  }
+  return draft.minimumBudget ? 'Trong khoảng ngân sách.' : `Còn ${formatPrice(draft.budget - unitTotal)} trong ngân sách một bộ.`;
 }
 // Giữ nguyên các input/nút khi ô số mất focus để cú click kế tiếp không bị mất.
 function refreshTotals() {
   for (const draft of workspace.drafts) {
     const selector = `[data-draft-id="${CSS.escape(draft.draftId)}"]`;
-    const card = editor.querySelector(selector), row = summary.querySelector(selector);
+    const card = editor.querySelector(selector);
     const result = evaluate(draft);
-    card.querySelector('.gift-draft-price').textContent = `Giá một bộ: ${price(result.unitTotal)}`;
+    card.querySelector('.gift-draft-price').textContent = `${price(result.unitTotal)} / bộ`;
     card.querySelector('.gift-draft-note').textContent = draftNote(draft, result);
-    row.querySelector(':scope > p').textContent = `${price(result.unitTotal)}/bộ × ${draft.setQuantity} bộ`;
-    row.querySelector(':scope > strong').textContent = `Thành tiền: ${price(result.total)}`;
-    row.querySelector('button').disabled = Boolean(result.error);
-    row.querySelector('.gift-message').textContent = messages.get(draft.draftId) ?? result.error;
+    const packagingTotal = card.querySelector('.gift-packaging-total');
+    if (packagingTotal) packagingTotal.textContent = `Tiền gói quà mỗi bộ · ${price(result.packagingTotal)}`;
+    card.querySelector('.gift-draft-total strong').textContent = price(result.total);
+    card.querySelector('[data-action="add-cart"]').disabled = Boolean(result.error);
+    card.querySelector('.gift-draft-feedback').textContent = messages.get(draft.draftId) ?? '';
   }
-  renderTotal();
-}
-function renderTotal() {
-  const evaluations = workspace.drafts.map(evaluate);
-  const total = evaluations.reduce((sum, result) => sum + (result.total ?? 0), 0);
-  document.querySelector('#gift-total-price').textContent = evaluations.some(result => result.error) || !Number.isSafeInteger(total)
-    ? 'Chưa tính được — kiểm tra từng bộ' : formatPrice(total);
 }
 function render() {
   editor.replaceChildren(...workspace.drafts.map(renderCard));
-  summary.replaceChildren(...workspace.drafts.map(renderSummary));
-  if (!workspace.drafts.length) {
-    summary.append(element('p', '', 'Chưa có bộ đang soạn. Hãy chọn mẫu ở mục 2.'));
-  }
-  renderTotal();
+  if (!workspace.drafts.length) editor.append(element('p','gift-empty-message','Chọn một bộ gợi ý để tùy chỉnh.'));
+  editorCartLink.hidden = workspace.drafts.length === 0;
 }
-function recommend() {
-  const budget = Number(budgetInput.value);
-  const list = document.querySelector('#gift-set-list'); list.replaceChildren();
-  recommended = []; recommendationBudget = null;
+function recommend(event) {
+  event.preventDefault();
   if (catalogError) {
     message('#recommend-message', catalogError);
     return;
   }
-  if (!integer(budget)) {
-    message('#budget-error', 'Ngân sách phải là số nguyên dương, ví dụ 150000.');
-    message('#recommend-message', ''); return;
+  const minimum = Number(minimumInput.value);
+  const maximum = Number(maximumInput.value);
+  const count = Number(countInput.value);
+  if (!integer(minimum) || !integer(maximum) || minimum > maximum) {
+    message('#budget-error', 'Nhập hai mức giá nguyên dương. Mức Từ phải nhỏ hơn hoặc bằng mức Đến.');
+    return;
+  }
+  const maxCount = Number(countInput.max);
+  if (!integer(count) || count > maxCount) {
+    message('#budget-error', `Chọn từ 1 đến ${maxCount} sản phẩm cho mỗi bộ.`);
+    return;
   }
   message('#budget-error', '');
-  recommendationBudget = budget;
-  recommended = recommendGiftSets(budget, templates, getPurchaseItem);
-  document.querySelector('#recommend-description').textContent = `Gợi ý theo ngân sách ${formatPrice(budget)} cho một bộ. Có thể chọn nhiều mẫu; các bộ đã soạn vẫn được giữ.`;
-  for (const gift of recommended) {
+  const same = lastCriteria?.minimum === minimum && lastCriteria.maximum === maximum && lastCriteria.count === count;
+  const previous = same ? recommended : [];
+  lastCriteria = { minimum, maximum, count };
+  recommended = recommendGiftSets(lastCriteria, giftVariants, previous);
+  const list = document.querySelector('#gift-set-list');
+  list.replaceChildren();
+  const range = minimum === maximum ? formatPrice(maximum) : `${formatPrice(minimum)} – ${formatPrice(maximum)}`;
+  message('#recommend-description', `${count} sản phẩm mỗi bộ · ${range}`);
+  for (const [index,gift] of recommended.entries()) {
     const card = element('article', 'gift-set-card');
-    card.append(element('h3', '', gift.name), element('p', 'gift-set-price', formatPrice(gift.unitTotal)));
-    const ul = element('ul');
-    gift.items.forEach(item => ul.append(element('li', '', `${item.product.name} · ${item.product.variantName} × ${item.quantity}`)));
-    const choose = button('Thêm vào mục tùy chỉnh', 'choose-gift', false);
-    choose.dataset.giftSetId = gift.giftSetId;
-    card.append(ul, choose); list.append(card);
+    const header = element('div','gift-set-card-header');
+    header.append(element('h3', '', `Bộ gợi ý ${index + 1}`), element('p', 'gift-set-price', formatPrice(gift.unitTotal)));
+    const ul = element('ul', 'gift-suggestion-items');
+    for (const {product} of gift.items) {
+      const item = element('li');
+      if (product.image) {
+        const image = element('img');
+        image.src = product.image;
+        image.alt = '';
+        image.width = 40;
+        image.height = 40;
+        image.loading = 'lazy';
+        item.append(image);
+      }
+      item.append(element('span','',product.name));
+      ul.append(item);
+    }
+    const choose = button('Tùy chỉnh bộ này', 'choose-gift', false);
+    choose.dataset.giftKey = gift.key;
+    card.append(header, ul, choose); list.append(card);
   }
-  message('#recommend-message', recommended.length ? `Có ${recommended.length} bộ quà phù hợp.` : 'Chưa có bộ quà phù hợp ngân sách và số lượng hiện tại. Hãy thử ngân sách khác.');
+  recommendButton.textContent = recommended.length ? 'Đổi gợi ý' : 'Gợi ý bộ quà';
+  let feedback = '';
+  if (!recommended.length) feedback = 'Chưa tìm thấy bộ phù hợp. Hãy thử nới khoảng giá hoặc đổi số sản phẩm.';
+  else if (same && recommended.every(gift => previous.some(old => old.key === gift.key))) {
+    feedback = 'Đã hiển thị tất cả bộ phù hợp. Đổi khoảng giá hoặc số sản phẩm để xem bộ khác.';
+  } else if (recommended.length < 3) feedback = `Tìm được ${recommended.length} bộ phù hợp.`;
+  message('#recommend-message', feedback);
 }
 
-document.querySelector('#btn-recommend').addEventListener('click', recommend);
-budgetInput.addEventListener('keydown', event => { if (event.key === 'Enter') recommend(); });
+budgetForm.addEventListener('submit', recommend);
+budgetForm.addEventListener('input',()=>{
+  recommendButton.textContent = 'Gợi ý bộ quà';
+  message('#budget-error','');
+});
 document.querySelector('#gift-set-list').addEventListener('click', event => {
   const choose = event.target.closest('[data-action="choose-gift"]');
-  const gift = recommended.find(item => item.giftSetId === choose?.dataset.giftSetId);
+  const gift = recommended.find(item => item.key === choose?.dataset.giftKey);
   if (!gift) return;
-  const draft = createWorkspaceDraft({ version: 1, budget: recommendationBudget,
-    sourceGiftSetId: gift.giftSetId, name: gift.name, items: gift.items,
+  const draft = createWorkspaceDraft({ version: 1, budget: lastCriteria.maximum, minimumBudget: lastCriteria.minimum,
+    sourceGiftSetId: customGiftSetId, name: customGiftName, items: gift.items,
     setQuantity: 1, copiedFromLineId: null });
   const next = copy(workspace); next.drafts.push(draft);
   commit(next, 'Đã thêm một khung bộ quà mới. Các bộ trước đó được giữ nguyên.', draft.draftId);
@@ -282,6 +375,16 @@ function handleFieldChange(event) {
   const draft = workspace.drafts.find(item => item.draftId === draftId);
   const index = Number(input.dataset.index);
   const name = input.dataset.field;
+  if (name === 'packaging') {
+    if (event.type !== 'change') return;
+    const category = input.dataset.category;
+    const product = packagingOptions.find(option => option.variantId === input.value && option.category === category);
+    updateDraft(draftId, target => {
+      target.items = target.items.filter(item => getPurchaseItem(item)?.category !== category);
+      if (product) target.items.push({ productId: product.id, variantId: product.variantId, quantity: 1 });
+    }, true);
+    return;
+  }
   if (name === 'product') {
     if (event.type === 'input') return;
     const product = getPurchaseVariant(input.value);
@@ -291,11 +394,13 @@ function handleFieldChange(event) {
     });
   } else {
     const value = Number(input.value);
-    if (!integer(value)) {
+    const reversed = name === 'minimumBudget' && value > draft.budget
+      || name === 'budget' && value < (draft.minimumBudget ?? 1);
+    if (!integer(value) || reversed) {
       input.setAttribute('aria-invalid', 'true');
-      input.setCustomValidity('Nhập số nguyên dương.');
+      input.setCustomValidity(reversed ? 'Mức Từ phải nhỏ hơn hoặc bằng mức Đến.' : 'Nhập số nguyên dương.');
       if (event.type === 'change') input.reportValidity();
-      message('#editor-message', 'Giá trị chưa hợp lệ; chưa lưu thay đổi. Hãy nhập số nguyên dương trước khi nhân bản hoặc thêm giỏ.');
+      message('#editor-message', input.validationMessage);
       return;
     }
     input.setCustomValidity(''); input.removeAttribute('aria-invalid');
@@ -312,17 +417,28 @@ function handleFieldChange(event) {
 editor.addEventListener('input', handleFieldChange);
 editor.addEventListener('change', handleFieldChange);
 editor.addEventListener('click', event => {
-  const action = event.target.closest('[data-action]')?.dataset.action;
-  const draftId = event.target.closest('[data-draft-id]')?.dataset.draftId;
+  const control = event.target.closest('[data-action]');
+  const action = control?.dataset.action;
+  const card = control?.closest('[data-draft-id]');
+  const draftId = card?.dataset.draftId;
   const draft = workspace.drafts.find(item => item.draftId === draftId);
   if (!draft || !action) return;
-  if (action === 'duplicate') {
+  if (action === 'add-cart') {
+    if (!validVisibleInputs(draftId) || evaluate(draft).error) return;
+    const result = addGiftSet({ giftSetId: draft.sourceGiftSetId ?? draft.draftId,
+      name: draft.name, budget: draft.budget, minimumBudget: draft.minimumBudget,
+      items: copy(draft.items), setQuantity: draft.setQuantity });
+    const feedback = result.ok ? `Đã thêm ${draft.setQuantity} bộ vào giỏ.` : result.message;
+    messages.set(draftId,feedback);
+    card.querySelector('.gift-draft-feedback').textContent = feedback;
+  } else if (action === 'duplicate') {
     if (!validVisibleInputs(draftId)) return;
     const next = copy(workspace);
     const duplicate = duplicateWorkspaceDraft(draft);
     next.drafts.splice(next.drafts.findIndex(item => item.draftId === draftId) + 1, 0, duplicate);
     commit(next, 'Đã tạo bản sao ngay dưới bộ gốc. Bản sao mặc định một bộ, chỉnh riêng và chưa thêm vào giỏ.', duplicate.draftId);
   } else if (action === 'remove-draft') {
+    messages.delete(draftId);
     const next = copy(workspace); next.drafts = next.drafts.filter(item => item.draftId !== draftId);
     commit(next, 'Đã bỏ khung đang soạn. Các bộ khác và giỏ hàng vẫn được giữ nguyên.');
   } else if (action === 'remove-item') {
@@ -345,20 +461,6 @@ function validVisibleInputs(draftId) {
   message('#editor-message', 'Có giá trị chưa hợp lệ trong bộ này. Hãy sửa trước khi tiếp tục.');
   return false;
 }
-summary.addEventListener('click', event => {
-  if (!event.target.closest('[data-action="add-cart"]')) return;
-  const draftId = event.target.closest('[data-draft-id]')?.dataset.draftId;
-  const draft = workspace.drafts.find(item => item.draftId === draftId);
-  if (!draft || !validVisibleInputs(draftId) || evaluate(draft).error) return;
-  const result = addGiftSet({ giftSetId: draft.sourceGiftSetId ?? draft.draftId,
-    name: draft.name, budget: draft.budget, items: copy(draft.items), setQuantity: draft.setQuantity });
-  messages.set(draftId, result.ok
-    ? `Đã thêm ${draft.setQuantity} bộ vào giỏ. Khung đang soạn vẫn giữ nguyên; nhấn thêm lần nữa sẽ tăng số bộ trong giỏ.`
-    : result.message);
-  // Không xóa bản soạn sau thêm: không phát sinh thao tác lưu thứ hai có thể lỗi giữa chừng.
-  summary.replaceChildren(...workspace.drafts.map(renderSummary));
-});
-
 // Chuyển bản soạn v1 cũ sang danh sách một lần, giữ cả dữ liệu giỏ và các bộ đã soạn.
 function restoreLegacyDraft() {
   const legacy = loadGiftDraft();
@@ -379,7 +481,17 @@ restoreLegacyDraft();
 render();
 if (catalogError) message('#recommend-message', catalogError);
 else {
-  message('#recommend-message', '');
-  recommendButton.disabled = false;
+  const availableProducts = new Set(giftVariants.filter(product => product.stockDemo > 0).map(product => product.id));
+  const limit = Math.min(maxSuggestedProducts, availableProducts.size);
+  countInput.max = String(limit);
+  if (limit) {
+    countInput.value = String(Math.min(Number(countInput.value),limit));
+    message('#recommend-message', '');
+    recommendButton.disabled = false;
+  } else message('#recommend-message', 'Hiện chưa có thành phẩm còn hàng để gợi ý.');
 }
-if (workspace.drafts[0]?.budget) budgetInput.value = workspace.drafts[0].budget;
+const firstDraft = workspace.drafts[0];
+if (firstDraft?.minimumBudget) {
+  minimumInput.value = firstDraft.minimumBudget;
+  maximumInput.value = firstDraft.budget;
+}

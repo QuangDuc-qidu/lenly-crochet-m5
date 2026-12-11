@@ -3,19 +3,18 @@ const { createHash, randomBytes, timingSafeEqual } = require("node:crypto");
 const { createOrdersService } = require("./service");
 const { giftTemplates } = require("./gifts");
 const { OrderError, orderCodePattern } = require("./validation");
-const { createAccounts } = require("./accounts");
 const { addM4Routes } = require("./m4-routes");
 const { availablePayments } = require("./payments");
 const { createFulfillment } = require("./fulfillment");
+const { addReviewRoutes } = require("./reviews");
 
 const sessionAge = 8 * 60 * 60 * 1000;
 const loginWindow = 15 * 60 * 1000;
 const passwordHash = value => createHash("sha256").update(value).digest();
 
-function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
+function createOrderRouter(pool, { accounts, sendError, isDatabaseUnavailable }) {
   const router = express.Router();
   const orders = createOrdersService(pool);
-  const accounts = createAccounts(pool);
   const fulfillment = createFulfillment(pool);
   const sessions = new Map();
   const rejectedLogins = new Map();
@@ -77,22 +76,33 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
   });
 
   router.get("/shipping-areas", endpoint(async (req, res) => {
-    res.json({ data: await orders.shippingAreas(req.query.method === "sandbox") });
+    res.json({ data: await orders.shippingAreas(req.query.method === "sandbox", req.query.level === "province") });
   }));
 
   router.get("/gift-sets", endpoint(async (_req, res) => {
     res.json({ data: await giftTemplates(pool) });
   }));
 
+  async function requireCheckoutAccount(req) {
+    const account = await accounts.current(req);
+    if (!account) throw new OrderError(401, "CUSTOMER_REQUIRED", "Vui lòng đăng nhập để thanh toán.");
+    if (account.role !== "customer") {
+      throw new OrderError(403, "CUSTOMER_REQUIRED", "Vui lòng dùng tài khoản khách hàng để thanh toán.");
+    }
+    return account;
+  }
+
   router.post("/cod/quote", endpoint(async (req, res) => {
+    await requireCheckoutAccount(req);
     res.json({ data: await orders.quote(req.body) });
   }));
 
   router.post("/cod/orders", endpoint(async (req, res) => {
+    const account = await requireCheckoutAccount(req);
     if (req.body?.paymentMethod === "sandbox" && !availablePayments().enabled) {
       throw new OrderError(503, "PAYMENT_UNAVAILABLE", "Thanh toán thử nghiệm chưa có cấu hình.");
     }
-    res.status(201).json({ data: await orders.create(req.body, await accounts.current(req)) });
+    res.status(201).json({ data: await orders.create(req.body, account) });
   }));
 
   router.post("/cod/lookup", endpoint(async (req, res) => {
@@ -146,8 +156,8 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
   });
 
   router.post("/admin/logout", requireAdmin, endpoint(async (req, res) => {
+    await accounts.clear(req,res);
     sessions.delete(sessionFrom(req).token);
-    if (req.adminName.startsWith("account:")) await accounts.clear(req,res);
     res.clearCookie("lenly_admin", {
       httpOnly: true, sameSite: "strict", path: "/api/order-flow/admin",
       secure: req.secure || process.env.M3_SECURE_COOKIES === "1",
@@ -155,8 +165,8 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
     res.json({ data: { signedOut: true } });
   }));
 
-  router.get("/admin/orders", requireAdmin, endpoint(async (_req, res) => {
-    res.json({ data: await orders.list() });
+  router.get("/admin/orders", requireAdmin, endpoint(async (req, res) => {
+    res.json({ data: await orders.list(req.query) });
   }));
 
   router.get("/admin/orders/:code", requireAdmin, endpoint(async (req, res) => {
@@ -174,6 +184,7 @@ function createOrderRouter(pool, { sendError, isDatabaseUnavailable }) {
   }));
 
   const maintainCustom = addM4Routes(router, pool, accounts, requireAdmin, endpoint);
+  addReviewRoutes(router, pool, orders, accounts, endpoint);
   const maintenanceTimer = setInterval(() => {
     const now = Date.now();
     for (const [key, session] of sessions) {

@@ -1,4 +1,5 @@
 import { getItemsTotal, getProductById } from './product-utils.js';
+import { saleAmount } from './promotion-price.js';
 
 let catalog;
 let variantProducts;
@@ -42,9 +43,26 @@ export function getPurchaseItem({ productId, variantId }) {
   if (!variant) return null;
   const parts = [variant.name, variant.color, variant.size].filter(Boolean);
   return { ...product, price: variant.price, stockDemo: variant.stockQuantity, color:variant.color, size:variant.size,
-    variantId: variant.id, variantName: parts.join(' · ') };
+    variantId: variant.id, variantName: parts.join(' · '), saleUnit: variant.name };
 }
 
 export function purchaseItemsTotal(items) {
-  return getItemsTotal(items, getPurchaseItem);
+  const { subtotal, productDiscount } = purchasePricing(items);
+  return subtotal - productDiscount;
+}
+
+export function purchasePricing(items, resolveItem = getPurchaseItem) {
+  const byVariant = new Map();
+  const subtotal = getItemsTotal(items, item => {
+    const product = resolveItem(item);
+    if (product) {
+      const variantId = item.variantId ?? product.variantId ?? item.productId;
+      const original = (byVariant.get(variantId)?.original ?? 0) + product.price * item.quantity;
+      byVariant.set(variantId, { original, percent: product.promotionPercent });
+    }
+    return product;
+  });
+  const productDiscount = [...byVariant.values()].reduce((total, { original, percent }) =>
+    total + original - saleAmount(original, percent), 0);
+  return { subtotal, productDiscount };
 }

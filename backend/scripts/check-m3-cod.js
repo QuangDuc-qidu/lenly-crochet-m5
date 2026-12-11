@@ -74,16 +74,20 @@ async function main() {
   const base = `http://127.0.0.1:${port}`;
   const api = "/api/order-flow";
   const guest = { recipient: "Khách kiểm thử", phone: "0912345678", email: "khach@example.test", address: "12 Đường Mẫu", areaId: "demo-inner" };
+  let buyerCookie;
 
   async function request(endpoint, body, cookie) {
-    const headers = cookie ? { Cookie: cookie } : {};
+    const checkoutRoute = endpoint === api + "/cod/quote" || endpoint === api + "/cod/orders";
+    const session = cookie ?? (checkoutRoute ? buyerCookie : undefined);
+    const headers = session ? { Cookie: session } : {};
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await fetch(base + endpoint, {
       headers,
       ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
     });
     const payload = await response.json();
-    return { status: response.status, data: payload.data, error: payload.error, cookie: response.headers.get("set-cookie") };
+    return { status: response.status, data: payload.data, error: payload.error,
+      cookie: response.headers.getSetCookie().filter(value => !value.includes("Expires=Thu, 01 Jan 1970")).at(-1) };
   }
 
   async function prepare(items, contact = guest) {
@@ -108,6 +112,13 @@ async function main() {
     }, "Express và PostgreSQL");
 
     const items = [{ variantId: "KC-001-DEFAULT", quantity: 2 }];
+    assert.equal((await request(api + "/cod/quote", { ...guest, items })).status, 401);
+    assert.equal((await request(api + "/cod/orders", { ...guest, items })).status, 401);
+    const registration = await request(api + "/account/register", {
+      name: guest.recipient, email: guest.email, phone: guest.phone, password: randomUUID(),
+    });
+    assert.equal(registration.status, 201);
+    buyerCookie = registration.cookie.split(";")[0];
     const before = (await request("/api/products/KC-001")).data.variants[0].stockQuantity;
     const quote = await request(api + "/cod/quote", { ...guest, items, total: 1 });
     assert.equal(quote.data.subtotal, 90000);
@@ -153,7 +164,10 @@ async function main() {
     assert.equal((await request("/api/products/KC-001")).data.variants[0].stockQuantity, before - 2);
     const events = await pool.query(`SELECT event, actor FROM cod_order_events e
       JOIN cod_orders o ON o.id=e.order_id WHERE o.code=$1 ORDER BY e.id`, [order.code]);
-    assert.deepEqual(events.rows, [{ event: "placed", actor: "guest" }, { event: "confirmed", actor: "test-admin" }]);
+    assert.deepEqual(events.rows, [
+      { event: "placed", actor: "customer:" + registration.data.id },
+      { event: "confirmed", actor: "test-admin" },
+    ]);
     console.log("PASS Admin có phiên xác nhận, lưu vết và không trừ tồn lần hai");
 
     await pool.query("UPDATE product_variants SET stock_quantity = 1 WHERE id = 'KC-002-DEFAULT'");

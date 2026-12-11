@@ -6,6 +6,15 @@ const files = [
   "001_schema.sql", "002_seed.sql", "003_guest_cod_orders.sql",
   "004_demo_shipping.sql", "005_gift_checkout.sql", "006_m4_functions.sql",
 ];
+const fullDiyCatalog = process.argv.includes("--catalog-diy");
+if (fullDiyCatalog || process.argv.includes("--rabbit-diy")) files.push("007_demo_rabbit_materials.sql");
+if (fullDiyCatalog) files.push(
+  "008_demo_diy_catalog.sql", "009_demo_diy_product_images.sql", "010_demo_yarn_rolls.sql", "011_demo_yarn_10g_rolls.sql",
+  "012_demo_gift_packaging.sql",
+);
+files.push("013_product_reviews.sql", "014_shipping_provinces.sql", "015_account_phone.sql");
+if (fullDiyCatalog) files.push("016_demo_product_promotions.sql");
+files.push("017_shipping_rates.sql", "018_admin_product_removal.sql");
 
 async function main() {
   const db = await pool.connect();

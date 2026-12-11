@@ -1,4 +1,5 @@
 import { normalizeGiftName, getGiftCopyName } from './gift-names.js';
+import { isYarnPackSize, yarnUnits } from './yarn.js';
 /**
  * Lưu trữ dùng chung Buổi 3 — Đức phụ trách.
  * Chỉ lưu/đọc dữ liệu, không sửa HTML, tính giá hoặc kiểm tra tồn kho.
@@ -36,8 +37,13 @@ function copyCart(cart) {
     if (line.type === 'single') {
       check(isText(line.productId) && isQuantity(line.quantity), 'Sản phẩm mua lẻ không hợp lệ.');
       check(line.variantId === undefined || isText(line.variantId), 'Mã biến thể không hợp lệ.');
-      return { lineId: line.lineId, type: 'single', productId: line.productId,
-        ...(line.variantId ? { variantId: line.variantId } : {}), quantity: line.quantity };
+      check(line.packGrams === undefined || (isYarnPackSize(line.packGrams) && line.quantity % yarnUnits(line.packGrams) === 0),
+        'Quy cách gói len không hợp lệ.');
+      // Giỏ bản trước lưu gói dưới dạng số phần 5 g. Đổi thành SKU cuộn khi đọc lại.
+      const variantId = line.packGrams ? `${line.productId}-ROLL-${line.packGrams}` : line.variantId;
+      return { lineId: line.packGrams ? `single:${variantId}` : line.lineId,
+        type: 'single', productId: line.productId, ...(variantId ? { variantId } : {}),
+        quantity: line.packGrams ? line.quantity / yarnUnits(line.packGrams) : line.quantity };
     }
     check(line.type === 'gift', 'Loại dòng giỏ không hợp lệ.');
     check(isText(line.giftSetId) && isText(line.name) && isBudget(line.budget) && isQuantity(line.setQuantity),
@@ -45,10 +51,20 @@ function copyCart(cart) {
     return {
       lineId: line.lineId, type: 'gift', giftSetId: line.giftSetId,
       name: normalizeGiftName(line.name), budget: line.budget,
+      ...(isBudget(line.minimumBudget) && line.minimumBudget <= line.budget ? { minimumBudget: line.minimumBudget } : {}),
       items: copyItems(line.items), setQuantity: line.setQuantity,
     };
   });
-  return { version: 1, lines };
+  const byId = new Map();
+  for (const line of lines) {
+    const existing = byId.get(line.lineId);
+    if (existing) {
+      check(existing.type === 'single' && line.type === 'single' && existing.variantId === line.variantId
+        && isQuantity(existing.quantity + line.quantity), 'Không thể hợp nhất số cuộn len trong giỏ.');
+      existing.quantity += line.quantity;
+    } else byId.set(line.lineId, line);
+  }
+  return { version: 1, lines: [...byId.values()] };
 }
 
 function copyDraft(draft) {
@@ -61,6 +77,7 @@ function copyDraft(draft) {
   check(draft.copiedFromLineId === null || isText(draft.copiedFromLineId), 'Mã dòng gốc của bản soạn không hợp lệ.');
   return {
     version: 1, budget: draft.budget, sourceGiftSetId: draft.sourceGiftSetId,
+    ...(isBudget(draft.minimumBudget) && draft.minimumBudget <= draft.budget ? { minimumBudget: draft.minimumBudget } : {}),
     name: normalizeGiftName(draft.name), items: copyItems(draft.items, true),
     setQuantity: draft.setQuantity, copiedFromLineId: draft.copiedFromLineId,
   };

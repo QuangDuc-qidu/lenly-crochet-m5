@@ -3,10 +3,13 @@ const pool = require("./db");
 const express = require("express");
 const path = require("node:path");
 const { createOrderRouter } = require("./orders/router");
+const { createAccounts } = require("./orders/accounts");
 const { availabilityJoin, availableStock } = require("./orders/inventory");
+const { activeProductPromotions } = require("./orders/pricing");
 const { startOrderMail } = require("./orders/email");
 
 const app = express();
+const accounts = createAccounts(pool);
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || "127.0.0.1";
 const proxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
@@ -68,6 +71,7 @@ const productQuery = `
     p.image,
     p.material,
     p.custom_enabled AS "customEnabled",
+    COALESCE(promo.percent, 0) AS "promotionPercent",
 
     COALESCE(
       json_agg(
@@ -92,6 +96,7 @@ const productQuery = `
   INNER JOIN product_variants pv
     ON pv.product_id = p.id
     AND pv.is_active = TRUE
+  LEFT JOIN (${activeProductPromotions}) promo ON promo.product_id = p.id
 
   ${availabilityJoin}
 
@@ -144,7 +149,8 @@ app.get("/api/products", async (req, res) => {
         p.description,
         p.image,
         p.material,
-        p.display_order
+        p.display_order,
+        promo.percent
 
       ORDER BY
         p.display_order ASC,
@@ -206,7 +212,8 @@ app.get("/api/products/:id", async (req, res) => {
         c.name,
         p.description,
         p.image,
-        p.material
+        p.material,
+        promo.percent
     `;
 
     // Dùng tham số $1, không ghép trực tiếp mã vào SQL.
@@ -248,7 +255,7 @@ app.get("/api/products/:id", async (req, res) => {
   }
 });
 
-app.use("/api/order-flow", createOrderRouter(pool, { sendError, isDatabaseUnavailable }));
+app.use("/api/order-flow", createOrderRouter(pool, { accounts, sendError, isDatabaseUnavailable }));
 startOrderMail(pool);
 
 // Phục vụ giao diện và API cùng địa chỉ, chỉ phục vụ các tài nguyên công khai.
@@ -257,9 +264,21 @@ for (const directory of ["css", "images", "js", "pages"]) {
   app.use("/" + directory, express.static(path.join(storeRoot, directory), { index: false }));
 }
 app.get("/", (_req, res) => res.sendFile(path.join(storeRoot, "index.html")));
-for (const page of ["index", "products", "product-detail", "cart", "gift-builder", "about", "checkout", "track-order", "admin-orders"]) {
+for (const page of ["index", "products", "product-detail", "cart", "gift-builder", "about", "track-order", "admin-orders"]) {
   app.get("/" + page + ".html", (_req, res) => res.sendFile(path.join(storeRoot, page + ".html")));
 }
+app.get("/checkout.html", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const account = await accounts.current(req);
+  if (!account) {
+    const queryStart = req.originalUrl.indexOf("?");
+    const selection = queryStart === -1 ? "" : req.originalUrl.slice(queryStart);
+    const query = new URLSearchParams({ returnTo: "checkout.html" + selection });
+    return res.redirect("/account-m4.html?" + query);
+  }
+  if (account.role !== "customer") return res.redirect("/admin-m4.html");
+  res.sendFile(path.join(storeRoot, "checkout.html"));
+});
 for (const page of ["account-m4", "custom-m4", "admin-m4", "payment-m4"]) {
   app.get("/" + page + ".html", (_req, res) => res.sendFile(path.join(storeRoot, "pages", page + ".html")));
 }
